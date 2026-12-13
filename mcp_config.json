@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "explorer": {
+      "command": "bash",
+      "args": [
+        "${PLUGIN_ROOT}/bin/filetree-server",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

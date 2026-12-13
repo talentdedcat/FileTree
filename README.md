@@ -1,0 +1,156 @@
+<div align="center">
+  <img src="assets/logo.svg" alt="FileTree icon" width="104"><br>
+  <strong>FileTree</strong><br>
+  <sub>Lightweight, Git-aware file explorer and live editor for Antigravity.</sub>
+  <p>
+    <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
+    <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
+    <img alt="Antigravity Sidecar and MCP App" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP_App-2563eb?style=flat">
+    <img alt="release v1.0.0" src="https://img.shields.io/badge/release-v1.0.0-1683c7?style=flat">
+    <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
+  </p>
+  <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
+  <p><strong>Right-hand Sidecar pane</strong> (instant load) · <strong>Git-ignore dimming &amp; italics</strong> · <strong>10 code themes + 5 folder palettes</strong></p>
+</div>
+
+FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
+(Sidecar UI + MCP App + Skill). It opens instantaneously in the right-hand
+auxiliary pane—automatically following the active conversation workspace—with
+authentic `.gitignore` dimming and italics, VS Code-style vector icons, 35+
+language syntax highlighting, immediate inline editing, Git diff inspection,
+fast search, and full file management.
+
+## Highlights
+
+- **Instant right-pane loading**: runs as a warm loopback Sidecar (`~58 KiB`
+  backend + `~112 KiB` classic IIFE UI, zero heavy editor/framework bundles)
+  with pre-warmed workspace cache and `GET`-based reads (`< 5 ms` warm
+  bootstrap). Also ships a full-page sidebar MCP App entrypoint (`global`).
+- **Authentic Git-ignore styling**: evaluates every expanded directory via
+  `git check-ignore --stdin -z`, faithfully honoring nested `.gitignore`,
+  negated `!pattern` rules, `.git/info/exclude`, global `core.excludesFile`,
+  and tracked-file exceptions (including symlinked workspace roots).
+  - Switch live between **Dimmed** (customizable opacity, italics, optional
+    soft blur that sharpens on hover), **Hide Ignored**, or **Normal**.
+  - Opening any ignored file displays the exact matching rule
+    (`source:line:pattern`).
+- **VS Code-style icons &amp; customizable themes**:
+  - Crisp inline SVG file icons (Python, TypeScript/JavaScript, React, Rust,
+    Go, C/C++, Java, Kotlin, Verilog/SystemVerilog/HDL, Shell, Git, Docker,
+    SQL, Markdown, JSON, YAML, Images, Lockfiles, PDF) and layered two-tone
+    semantic folders (including Python mini-badges on `__pycache__` / `.venv`).
+  - **10 code color themes** (`One Pro`, `Catppuccin`, `GitHub`, `Tokyo Night`,
+    `Dracula`, `Nord`, `Solarized`, `Gruvbox`, `Rosé Pine`, `VS Code+`) and
+    **5 folder palettes** (`Semantic`, `Vibrant`, `Pastel`, `Nordic`,
+    `Minimal`) with zero-flicker live swatch switching, automatically synced to
+    Antigravity's Light &amp; Dark themes.
+- **35+ languages &amp; open-to-edit workflow**:
+  - Stateful multi-line syntax highlighter supporting block comments
+    (`/* ... */`, `<!-- ... -->`, `--[[ ... ]]`, `<# ... #>`, `{- ... -}`,
+    `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings.
+  - Editable text files open immediately in a pixel-locked live
+    syntax-highlighted editor with active-line highlight, `Tab`/`Shift+Tab`
+    indentation, `Ctrl/Cmd+S` conflict-checked atomic saves, and a 3-way
+    **Save / Don't Save / Cancel** guard whenever navigating away with unsaved
+    edits.
+  - Built-in Markdown rendered preview, inline image preview, Git **Changes**
+    tab, unified **Diff** view, and clickable parent-path breadcrumbs.
+- **Complete file operations &amp; fast search**:
+  - Create files/folders (nested paths supported), inline rename (`F2`), move
+    to path, duplicate, copy relative/absolute path, safe delete (recursive
+    confirmation showing child count), and `Ctrl/Cmd+P` fuzzy filename
+    (`git ls-files`) + text content (`git grep`) search.
+  - One-click **Open in Native Right Tab** and **Attach to Chat** integration,
+    plus live **中文 / EN** bilingual UI.
+
+## Requirements
+
+- Antigravity App (or Antigravity CLI `agy`) on Linux or macOS
+- Node.js 18+ (`node`) and `git`
+
+Pre-built bundles are included in the repository—no runtime `npm install` or
+build step is required after installation.
+
+## Install
+
+### From GitHub (recommended)
+
+```bash
+agy plugin install https://github.com/talentdedcat/FileTree
+```
+
+### From a local checkout
+
+```bash
+git clone https://github.com/talentdedcat/FileTree.git
+agy plugin validate --strict ./FileTree
+agy plugin install ./FileTree
+```
+
+## Usage
+
+1. Enable **FileTree** under **Customizations > Installed** (takes effect live,
+   no restart required).
+2. Open **FileTree** in the right-hand auxiliary pane from the **+** tab menu
+   or click the chat pill `[FileTree](sidecar://filetree/explorer/)` (or open
+   the full-page view from the left sidebar).
+3. Click any folder to expand lazily, click any text file to view and edit
+   immediately, or click any parent folder segment in the file breadcrumb to
+   jump directly to that directory in the tree.
+4. Click the sliders icon in the top-right corner to switch **10 code themes**,
+   **5 folder palettes**, **Git-ignore mode / italics / soft blur / opacity**,
+   sorting, dotfiles visibility, and **中文 / EN** language.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd + P` | Open workspace-wide file &amp; content search |
+| `Ctrl/Cmd + S` | Save current edited file atomically |
+| `F2` | Inline rename selected file or folder |
+| `Delete` / `Backspace` | Delete selected entry (with confirmation) |
+| `↑` / `↓` / `←` / `→` / `Enter` | Navigate, expand/collapse, and open tree items |
+| `Tab` / `Shift + Tab` | Indent / outdent in editor |
+| `Escape` | Close active modal, menu, or settings popover |
+
+## Privacy &amp; safety
+
+- Everything runs locally with zero telemetry, analytics, or outbound network
+  calls.
+- The Sidecar HTTP server binds strictly to loopback (`127.0.0.1`) and enforces
+  `X-Sidecar-Token` authentication on all write/mutation endpoints.
+- All file operations enforce workspace root containment, reject NUL bytes and
+  path traversal (`..`), refuse deletion of `/` or `$HOME`, preserve symlinks on
+  write, use atomic writes with `mtime` conflict detection, and cap binary/large
+  file previews to keep memory usage bounded.
+- Persistent preferences are stored atomically with `0600` permissions inside
+  Antigravity's plugin/sidecar data directory (`${PLUGIN_DATA}` /
+  `${ANTIGRAVITY_EXECUTABLE_DATA_DIR}`).
+
+## Development
+
+```bash
+# Install dev/build dependencies (esbuild, MCP SDKs, zod)
+npm install
+
+# Rebuild Sidecar backend, Sidecar IIFE UI, MCP server, and MCP App HTML
+npm run build
+
+# Run end-to-end MCP, Sidecar HTTP, Git-ignore, and syntax highlighter tests
+npm test
+
+# Validate plugin manifest and components
+agy plugin validate --strict .
+```
+
+## Uninstall
+
+Disable or uninstall **FileTree** under **Customizations > Installed**, or run:
+
+```bash
+agy plugin uninstall filetree
+```
+
+## License
+
+FileTree is available under the [MIT License](LICENSE).

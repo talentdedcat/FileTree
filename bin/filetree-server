@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN_ROOT="${PLUGIN_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+
+# Extend PATH with standard user/Homebrew locations so GUI launchers find Node and git.
+export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
+
+check_node_version() {
+  local bin="$1"
+  [[ -x "${bin}" ]] || return 1
+  "${bin}" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' >/dev/null 2>&1
+}
+
+find_node() {
+  local cand
+  if command -v node >/dev/null 2>&1; then
+    cand="$(command -v node)"
+    if check_node_version "${cand}"; then
+      printf '%s\n' "${cand}"
+      return 0
+    fi
+  fi
+
+  local nvm_dir="${NVM_DIR:-${HOME}/.nvm}"
+  if [[ -d "${nvm_dir}/versions/node" ]]; then
+    while IFS= read -r cand; do
+      if check_node_version "${cand}"; then
+        printf '%s\n' "${cand}"
+        return 0
+      fi
+    done < <(ls -1d "${nvm_dir}"/versions/node/*/bin/node 2>/dev/null | sort -Vr)
+  fi
+
+  for cand in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+    if check_node_version "${cand}"; then
+      printf '%s\n' "${cand}"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+NODE_BIN="$(find_node || true)"
+if [[ -z "${NODE_BIN}" ]]; then
+  echo "filetree: Node.js 18+ is required to run this plugin." >&2
+  exit 1
+fi
+
+SERVER_BUNDLE="${PLUGIN_ROOT}/server/dist/server.mjs"
+if [[ ! -f "${SERVER_BUNDLE}" ]]; then
+  echo "filetree: server bundle missing (${SERVER_BUNDLE}). Run 'npm run build' in ${PLUGIN_ROOT}." >&2
+  exit 1
+fi
+
+exec "${NODE_BIN}" "${SERVER_BUNDLE}" "$@"
