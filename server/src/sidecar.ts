@@ -17,10 +17,12 @@ import {
   deleteEntry,
   duplicateEntry,
   listDirectory,
+  listSubfolders,
   prepareDownloadEntry,
   readFileEntry,
   renameEntry,
   resolveInsideRoot,
+  saveDownloadToPath,
   searchWorkspace,
   validateRootDir,
   writeFileEntry,
@@ -33,7 +35,7 @@ import {
   getGitStatus,
   listChangedFilesUnderRoot,
 } from './git.js';
-import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
+import { discoverWorkspaces, getDownloadDefaults, PrefsStore, resolveDefaultRoot } from './prefs.js';
 import type { SortBy, SortDir } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -44,6 +46,7 @@ type ApiHandler = (data: Record<string, unknown>) => Promise<Record<string, unkn
 const READ_ACTIONS = new Set([
   'bootstrap',
   'list_dir',
+  'list_subfolders',
   'read_file',
   'search',
   'git_changed',
@@ -134,7 +137,7 @@ export function createSidecarHandlers(dataDir: string): Record<string, ApiHandle
         prefs = await prefsStore.rememberRoot(root);
       }
 
-      const [workspaces, listing] = await Promise.all([
+      const [workspaces, listing, downloadDefaults] = await Promise.all([
         discoverWorkspaces(prefs),
         listDirectory(root, '', {
           showHidden: prefs.showHidden,
@@ -145,9 +148,10 @@ export function createSidecarHandlers(dataDir: string): Record<string, ApiHandle
           foldersFirst: prefs.foldersFirst,
           forceGitRefresh: false,
         }),
+        getDownloadDefaults(),
       ]);
 
-      const payload = { kind: remember ? 'root_state' : 'bootstrap', root, workspaces, prefs, listing };
+      const payload = { kind: remember ? 'root_state' : 'bootstrap', root, workspaces, prefs, listing, downloadDefaults };
       if (!requestedRoot || remember) {
         warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: 'bootstrap' } };
       }
@@ -302,6 +306,25 @@ export function createSidecarHandlers(dataDir: string): Record<string, ApiHandle
       const prefs = await prefsStore.togglePinnedRoot(validRoot);
       const workspaces = await discoverWorkspaces(prefs);
       return { kind: 'pin_updated', prefs, workspaces };
+    },
+
+    list_subfolders: async (data) => {
+      const res = await listSubfolders(asString(data.dir), asBool(data.showHidden) ?? false);
+      return { kind: 'subfolders', ...res };
+    },
+
+    save_download: async (data) => {
+      const saved = await saveDownloadToPath(
+        asString(data.root),
+        asString(data.relPath),
+        asString(data.destDir),
+        {
+          filename: typeof data.filename === 'string' ? data.filename : undefined,
+          inlineContent: typeof data.inlineContent === 'string' ? data.inlineContent : undefined,
+          overwrite: asBool(data.overwrite) ?? false,
+        },
+      );
+      return { kind: 'download_saved', ...saved };
     },
   };
 }

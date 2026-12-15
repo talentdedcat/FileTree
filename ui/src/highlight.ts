@@ -377,8 +377,28 @@ export function detectLangSpec(ext: string, name = ''): LangSpec {
   }
 }
 
+const LANG_DOT_COLORS: Record<string, string> = {
+  ts: '#3178c6', tsx: '#3178c6', js: '#f1e05a', jsx: '#61dafb', py: '#3572a5',
+  rust: '#dea584', go: '#00add8', c: '#555555', cpp: '#f34b7d', java: '#b07219',
+  kotlin: '#a97bff', scala: '#c22d40', csharp: '#178600', swift: '#f05138', dart: '#00b4ab',
+  verilog: '#b2b7f8', systemverilog: '#dae1c2', vhdl: '#adb2cb', tcl: '#e4cc98', eda: '#8b5cf6', spice: '#c084fc',
+  shell: '#89e051', powershell: '#012456', sql: '#e38c00', lua: '#000080', ruby: '#701516',
+  php: '#4f5d95', perl: '#0298c3', r: '#198ce7', julia: '#a270ba', haskell: '#5e5086',
+  elixir: '#6e4a7e', erlang: '#b83998', latex: '#3d6117', matlab: '#e16737', nix: '#7e7eff',
+  proto: '#3b82f6', graphql: '#e10098', lisp: '#3fb68b', asm: '#6e4c13',
+  css: '#563d7c', scss: '#c6538c', html: '#e34c26', json: '#eab308', jsonc: '#eab308',
+  yaml: '#cb171e', toml: '#9c4221', md: '#0ea5e9', diff: '#22c55e',
+  makefile: '#427819', dockerfile: '#384d54', cmake: '#da3434', ignore: '#f05032', dotenv: '#eab308',
+};
+
 export function getLanguageDisplayName(ext: string, name = ''): string {
   return detectLangSpec(ext, name).label;
+}
+
+export function getLanguageAccentColor(ext: string, name = ''): string {
+  const id = detectLangSpec(ext, name).id;
+  if (ext === '.csv' || ext === '.tsv') return '#10b981';
+  return LANG_DOT_COLORS[id] ?? '#8b949e';
 }
 
 interface ScanState {
@@ -936,7 +956,8 @@ export function renderMarkdownPreview(md: string): string {
       }
       i++;
       const highlighted = highlightLines(rawBlock.join('\n'), langExt, langName);
-      out.push(`<pre class="md-pre"><code>${highlighted.join('\n')}</code></pre>`);
+      const langBadge = fence[1] ? `<div class="md-code-lang">${escapeHtml(fence[1])}</div>` : '';
+      out.push(`<div class="md-code-block">${langBadge}<pre class="md-pre"><code>${highlighted.join('\n')}</code></pre></div>`);
       continue;
     }
 
@@ -1023,4 +1044,83 @@ export function renderMarkdownPreview(md: string): string {
   }
 
   return `<article class="md-preview">${out.join('')}</article>`;
+}
+
+function parseDelimitedRows(text: string, delimiter: string, maxRows = 500): { rows: string[][]; truncated: boolean } {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  let truncated = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"' && field === '') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.length > 1 || row[0] !== '') {
+        rows.push(row);
+        if (rows.length >= maxRows + 1) {
+          truncated = true;
+          break;
+        }
+      }
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (!truncated && (field !== '' || row.length > 0)) {
+    row.push(field);
+    rows.push(row);
+  }
+  return { rows, truncated };
+}
+
+/**
+ * Render CSV / TSV text as a sleek sticky-header data table preview.
+ */
+export function renderCsvTablePreview(content: string, isTsv = false): string {
+  const { rows, truncated } = parseDelimitedRows(content, isTsv ? '\t' : ',', 400);
+  if (rows.length === 0) {
+    return '<div class="empty-state">Empty table</div>';
+  }
+  const headers = rows[0];
+  const body = rows.slice(1);
+  const colCount = Math.max(headers.length, ...body.slice(0, 50).map((r) => r.length));
+  const paddedHeaders = Array.from({ length: colCount }, (_, idx) => headers[idx] ?? `Col ${idx + 1}`);
+
+  const headHtml = `<tr><th class="csv-rn">#</th>${paddedHeaders.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
+  const bodyHtml = body
+    .map(
+      (r, idx) =>
+        `<tr><td class="csv-rn">${idx + 1}</td>${Array.from(
+          { length: colCount },
+          (_, c) => `<td>${escapeHtml(r[c] ?? '')}</td>`,
+        ).join('')}</tr>`,
+    )
+    .join('');
+
+  const footer = truncated
+    ? `<div class="csv-footer">Showing first 400 rows (${colCount} columns)</div>`
+    : `<div class="csv-footer">${body.length} rows · ${colCount} columns</div>`;
+
+  return `<div class="csv-preview-wrap"><table class="csv-table"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>${footer}</div>`;
 }

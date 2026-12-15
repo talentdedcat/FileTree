@@ -49,27 +49,38 @@ fast search, and full file management.
     folder palettes** (`Material`, `Catppuccin`, `Tokyo Vivid`, `Nord Frost`,
     `Minimal Slate`) and zero-flicker live swatch switching automatically
     synced to Antigravity's Light &amp; Dark host mode.
-- **35+ languages &amp; open-to-edit workflow**:
+- **35+ languages &amp; rich, refined file display**:
   - Stateful multi-line syntax highlighter supporting block comments
     (`/* ... */`, `<!-- ... -->`, `--[[ ... ]]`, `<# ... #>`, `{- ... -}`,
-    `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings.
+    `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings, with
+    always-on word wrapping and comfortable reading rhythm.
+  - **File Meta Ribbon** showing a GitHub Linguist language color dot, live
+    line count, file size, encoding/EOL, and explicit edit-state indicator,
+    paired with an unmistakable `[Edit | View | Preview | Table | Diff]`
+    segmented mode switcher.
   - Editable text files open immediately in a pixel-locked live
-    syntax-highlighted editor with active-line highlight, `Tab`/`Shift+Tab`
-    indentation, `Ctrl/Cmd+S` conflict-checked atomic saves, and a 3-way
-    **Save / Don't Save / Cancel** guard whenever navigating away with unsaved
-    edits.
-  - Built-in Markdown rendered preview, inline image preview, Git **Changes**
-    tab, unified **Diff** view, and clickable parent-path breadcrumbs.
-- **Complete file operations, local download &amp; fast search**:
+    syntax-highlighted editor with `Tab`/`Shift+Tab` indentation,
+    `Ctrl/Cmd+S` conflict-checked atomic saves, and a 3-way **Save / Don't
+    Save / Cancel** guard whenever navigating away with unsaved edits.
+  - Built-in **Markdown** rendered preview (with code-block language headers),
+    **CSV / TSV** sticky-header table preview, **Image gallery** with live
+    `W × H px` dimensions and backdrop switcher (checkerboard / light / dark),
+    rich binary file cards, Git **Changes** tab, unified **Diff** view, and
+    clickable parent-path breadcrumbs.
+- **Complete file operations, customizable local download &amp; Gemini chat integration**:
   - Create files/folders (nested paths supported), inline rename (`F2`), move
-    to path, duplicate, copy relative/absolute path, **download files or
-    zipped folders (`.zip`) directly to your local machine** (from the viewer
-    toolbar, tree hover actions, or right-click menu), safe delete (recursive
+    to path, duplicate, copy relative/absolute path, safe delete (recursive
     confirmation showing child count), and `Ctrl/Cmd+P` fuzzy filename
     (`git ls-files`) + text content (`git grep -z`) search.
-  - One-click **Open in Native Right Tab** and **Attach / Toggle in Chat
-    Context** (including selected line ranges and live unsaved edits in
-    conversation-bound views), plus live **中文 / EN** bilingual UI.
+  - **Flexible local download** (single files or auto-zipped `.zip` folders):
+    choose any destination folder via quick folder chips (`Downloads`,
+    `Desktop`, `Documents`, `Home`, `Workspace`), built-in folder browser,
+    custom path input, or browser/OS Save As dialog—with non-colliding
+    filenames and configurable default folder in Settings.
+  - **Direct Send to Gemini Chat**: send any file (plus an optional question
+    and selected code lines) directly into the active Gemini conversation so it
+    appears visibly in chat, queue a pending context note, copy `@relPath`, or
+    open in a native Antigravity tab—plus live **中文 / EN** bilingual UI.
 
 ## Requirements
 

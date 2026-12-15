@@ -34,6 +34,8 @@ export const ICONS = {
   trash: uiSvg('<path d="M3 4.5H13"/><path d="M6 4.5V2.75H10V4.5"/><path d="M4.25 4.5L4.8 13.25H11.2L11.75 4.5"/><path d="M6.75 7.25V10.75"/><path d="M9.25 7.25V10.75"/>'),
   external: uiSvg('<path d="M9.5 2.75H13.25V6.5"/><path d="M13 3L7.5 8.5"/><path d="M6.75 4.25H3.25V12.75H11.75V9.25"/>'),
   download: uiSvg('<path d="M8 2.75V10"/><path d="M4.75 7.25L8 10.5L11.25 7.25"/><path d="M2.75 11.75V12.5C2.75 12.91 3.09 13.25 3.5 13.25H12.5C12.91 13.25 13.25 12.91 13.25 12.5V11.75"/>'),
+  send: uiSvg('<path d="M13.5 2.5L7.3 8.7"/><path d="M13.5 2.5L9.4 13.5L7.3 8.7L2.5 6.6L13.5 2.5Z"/>'),
+  table: uiSvg('<rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.5"/><path d="M2.25 6.25H13.75"/><path d="M2.25 9.75H13.75"/><path d="M6.25 6.25V13.25"/>'),
   chatAttach: uiSvg('<path d="M12.5 7.75L7.1 13.15A3.1 3.1 0 0 1 2.7 8.75L8.7 2.75A2.1 2.1 0 0 1 11.65 5.7L6.05 11.3A1.05 1.05 0 0 1 4.55 9.8L9.65 4.7"/>'),
   diff: uiSvg('<path d="M5 4.5V8.5"/><path d="M3 6.5H7"/><path d="M9 11H13"/><path d="M2.5 2.5H13.5V13.5H2.5Z"/>'),
   eye: uiSvg('<path d="M1.75 8C3.1 5.1 5.3 3.75 8 3.75C10.7 3.75 12.9 5.1 14.25 8C12.9 10.9 10.7 12.25 8 12.25C5.3 12.25 3.1 10.9 1.75 8Z"/><circle cx="8" cy="8" r="1.85"/>'),
@@ -260,6 +262,57 @@ const FILE_SVGS = {
       '<path d="M5.5 9.8C6.6 8.4 7.5 6.8 7.8 5.8C8.1 7.3 9.2 9.2 10.6 10.1C9.1 9.8 6.8 10.2 5.5 9.8Z" stroke="#EF4444" stroke-width="1.15" stroke-linejoin="round"/>',
   ),
 
+  // YAML crimson structured list
+  yaml: fSvg(
+    '<rect x="2" y="2.2" width="12" height="11.6" rx="2" fill="#E11D48" fill-opacity="0.16" stroke="#F43F5E" stroke-width="1.3"/>' +
+      '<path d="M4.6 5.4H6.2M7.8 5.4H11.4M4.6 8H7.2M8.8 8H11.4M4.6 10.6H6.2M7.8 10.6H10.5" stroke="#FB7185" stroke-width="1.35" stroke-linecap="round"/>',
+  ),
+
+  // TOML / Env golden key
+  env: fSvg(
+    '<rect x="2" y="2.4" width="12" height="11.2" rx="2" fill="#EAB308" fill-opacity="0.16" stroke="#EAB308" stroke-width="1.3"/>' +
+      '<circle cx="6.2" cy="8" r="1.8" stroke="#EAB308" stroke-width="1.35"/>' +
+      '<path d="M8 8H12M10.5 8V9.8" stroke="#EAB308" stroke-width="1.35" stroke-linecap="round"/>',
+  ),
+
+  // CSV / TSV emerald spreadsheet table
+  csv: fSvg(
+    '<rect x="2" y="2.5" width="12" height="11" rx="1.8" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-width="1.3"/>' +
+      '<path d="M2.4 6H13.6M2.4 9.6H13.6M6.4 6V13.2M10 6V13.2" stroke="#10B981" stroke-width="1.15"/>',
+  ),
+
+  // Jupyter Notebook orange orbits
+  notebook: fSvg(
+    '<ellipse cx="8" cy="8" rx="5.5" ry="2.6" stroke="#F97316" stroke-width="1.35"/>' +
+      '<circle cx="4.2" cy="3.7" r="1.1" fill="#94A3B8"/>' +
+      '<circle cx="11.8" cy="12.3" r="1.1" fill="#94A3B8"/>' +
+      '<circle cx="11.8" cy="4.2" r="0.85" fill="#F97316"/>',
+  ),
+
+  // License gold shield
+  license: fSvg(
+    '<path d="M8 2L13 4V8.2C13 11 10.9 13 8 14C5.1 13 3 11 3 8.2V4L8 2Z" fill="#F59E0B" fill-opacity="0.2" stroke="#F59E0B" stroke-width="1.35" stroke-linejoin="round"/>' +
+      '<path d="M5.7 8.1L7.3 9.7L10.5 6.4" stroke="#F59E0B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  ),
+
+  // Log amber console lines
+  log: fSvg(
+    '<rect x="2" y="2.4" width="12" height="11.2" rx="1.8" fill="#F59E0B" fill-opacity="0.14" stroke="#D97706" stroke-width="1.25"/>' +
+      '<path d="M4.5 5.6H11.5M4.5 8.1H10M4.5 10.6H8.4" stroke="#F59E0B" stroke-width="1.3" stroke-linecap="round"/>',
+  ),
+
+  // Media / Video / Audio
+  media: fSvg(
+    '<rect x="2" y="2.8" width="12" height="10.4" rx="2" fill="#8B5CF6" fill-opacity="0.18" stroke="#A855F7" stroke-width="1.3"/>' +
+      '<path d="M6.6 5.6L10.6 8L6.6 10.4V5.6Z" fill="#A855F7"/>',
+  ),
+
+  // Font Aa
+  font: fSvg(
+    '<path d="M3.2 12.2L6.2 4H7.5L10.5 12.2M4.3 9.4H9.4" stroke="#38BDF8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M11 9.4C11.4 8.9 12.6 8.8 13.1 9.5V12.2M13.1 10.7C12.2 10.5 10.9 10.7 10.9 11.5C10.9 12.2 12.1 12.3 13.1 11.8" stroke="#60A5FA" stroke-width="1.2" stroke-linecap="round"/>',
+  ),
+
   // Generic default file
   file: fSvg(
     '<path d="M3.5 2H9.2L12.5 5.3V14H3.5V2Z" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
@@ -268,7 +321,8 @@ const FILE_SVGS = {
 };
 
 const EXT_ICON_KEY: Record<string, keyof typeof FILE_SVGS> = {
-  '.py': 'python', '.pyi': 'python', '.pyw': 'python', '.ipynb': 'python',
+  '.py': 'python', '.pyi': 'python', '.pyw': 'python',
+  '.ipynb': 'notebook',
   '.ts': 'ts', '.mts': 'ts', '.cts': 'ts',
   '.js': 'js', '.mjs': 'js', '.cjs': 'js',
   '.tsx': 'react', '.jsx': 'react',
@@ -288,15 +342,21 @@ const EXT_ICON_KEY: Record<string, keyof typeof FILE_SVGS> = {
   '.v': 'hdl', '.sv': 'hdl', '.vh': 'hdl', '.svh': 'hdl', '.vhd': 'hdl', '.vhdl': 'hdl',
   '.sdc': 'hdl', '.upf': 'hdl', '.lib': 'hdl', '.lef': 'hdl', '.def': 'hdl', '.sp': 'hdl', '.spi': 'hdl', '.cir': 'hdl',
   '.sh': 'shell', '.bash': 'shell', '.zsh': 'shell', '.fish': 'shell', '.tcl': 'shell', '.ps1': 'shell', '.bat': 'shell',
-  '.yaml': 'config', '.yml': 'config', '.toml': 'config', '.ini': 'config', '.cfg': 'config', '.conf': 'config', '.env': 'config', '.nix': 'config', '.proto': 'config', '.graphql': 'config', '.gql': 'config',
+  '.yaml': 'yaml', '.yml': 'yaml',
+  '.env': 'env',
+  '.toml': 'config', '.ini': 'config', '.cfg': 'config', '.conf': 'config', '.nix': 'config', '.proto': 'config', '.graphql': 'config', '.gql': 'config',
   '.sql': 'sql', '.db': 'sql', '.sqlite': 'sql', '.sqlite3': 'sql',
   '.rb': 'ruby', '.rake': 'ruby',
   '.lua': 'lua',
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.ico': 'image', '.bmp': 'image',
   '.svg': 'svg',
+  '.mp4': 'media', '.webm': 'media', '.mov': 'media', '.mp3': 'media', '.wav': 'media', '.ogg': 'media', '.flac': 'media',
+  '.ttf': 'font', '.otf': 'font', '.woff': 'font', '.woff2': 'font',
   '.lock': 'lock',
   '.zip': 'archive', '.tar': 'archive', '.gz': 'archive', '.tgz': 'archive', '.xz': 'archive', '.bz2': 'archive', '.7z': 'archive', '.rar': 'archive',
-  '.txt': 'text', '.log': 'text', '.csv': 'text', '.tsv': 'text', '.tex': 'text',
+  '.csv': 'csv', '.tsv': 'csv',
+  '.log': 'log',
+  '.txt': 'text', '.tex': 'text',
   '.pdf': 'pdf',
 };
 
@@ -376,7 +436,11 @@ export function fileIconHtml(
     key = 'docker';
   } else if (lower === 'makefile' || lower === 'gnumakefile' || lower === 'cmakelists.txt') {
     key = 'shell';
-  } else if (lower.startsWith('.env') || lower === 'pyproject.toml' || lower === 'tsconfig.json' || lower === 'plugin.json') {
+  } else if (lower.startsWith('.env')) {
+    key = 'env';
+  } else if (lower === 'license' || lower === 'license.md' || lower === 'license.txt' || lower === 'copying') {
+    key = 'license';
+  } else if (lower === 'pyproject.toml' || lower === 'tsconfig.json' || lower === 'plugin.json') {
     key = lower.endsWith('.json') ? 'json' : 'config';
   } else if (lower === 'readme.md' || lower === 'agents.md' || lower === 'skill.md') {
     key = 'markdown';

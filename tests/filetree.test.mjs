@@ -122,6 +122,8 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   const boot = bootRes.structuredContent;
   assert.equal(boot.kind, 'bootstrap');
   assert.equal(boot.listing.git.isRepo, true);
+  assert.ok(typeof boot.downloadDefaults?.defaultDir === 'string' && boot.downloadDefaults.defaultDir.length > 0);
+  assert.ok(Array.isArray(boot.downloadDefaults?.quickDirs) && boot.downloadDefaults.quickDirs.length >= 1);
 
   const byName = new Map(boot.listing.entries.map((e) => [e.name, e]));
   assert.equal(byName.get('debug.log')?.ignored, true, '*.log should be ignored');
@@ -322,10 +324,85 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(dlEscape.isError, true);
 
-  // 7. Preferences persistence (including code & folder themes + folder icon style)
+  // 6c. MCP Save-to-Path Download & Subfolder Browser
+  const dlDest = path.join(base, 'downloads-out');
+  fs.mkdirSync(path.join(dlDest, 'alpha'), { recursive: true });
+  fs.mkdirSync(path.join(dlDest, 'beta'), { recursive: true });
+
+  const subRes = await client.callTool({
+    name: 'app_list_subfolders',
+    arguments: { dir: dlDest },
+  });
+  assert.equal(subRes.isError, undefined);
+  assert.equal(subRes.structuredContent.dir, dlDest);
+  assert.deepEqual(
+    subRes.structuredContent.folders.map((f) => f.name),
+    ['alpha', 'beta'],
+  );
+
+  const savedBin1 = await client.callTool({
+    name: 'app_save_download',
+    arguments: { root: repoDir, relPath: 'sample.bin', destDir: dlDest },
+  });
+  assert.equal(savedBin1.isError, undefined);
+  assert.equal(savedBin1.structuredContent.filename, 'sample.bin');
+  assert.deepEqual(
+    fs.readFileSync(savedBin1.structuredContent.savedPath),
+    Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]),
+  );
+
+  // Second save to same dir auto-renames without clobbering existing file
+  const savedBin2 = await client.callTool({
+    name: 'app_save_download',
+    arguments: { root: repoDir, relPath: 'sample.bin', destDir: dlDest },
+  });
+  assert.equal(savedBin2.isError, undefined);
+  assert.equal(savedBin2.structuredContent.filename, 'sample (1).bin');
+
+  // Inline live draft save
+  const savedInline = await client.callTool({
+    name: 'app_save_download',
+    arguments: {
+      root: repoDir,
+      relPath: 'README.md',
+      destDir: dlDest,
+      filename: 'draft.md',
+      inlineContent: '# Unsaved Live Draft\n',
+    },
+  });
+  assert.equal(savedInline.isError, undefined);
+  assert.equal(fs.readFileSync(savedInline.structuredContent.savedPath, 'utf8'), '# Unsaved Live Draft\n');
+
+  // Folder .zip save + traversal filename rejection
+  const savedZip = await client.callTool({
+    name: 'app_save_download',
+    arguments: { root: repoDir, relPath: 'sub', destDir: dlDest },
+  });
+  assert.equal(savedZip.isError, undefined);
+  assert.equal(savedZip.structuredContent.isArchive, true);
+  assert.equal(savedZip.structuredContent.filename, 'sub.zip');
+  assert.equal(fs.readFileSync(savedZip.structuredContent.savedPath).readUInt32LE(0), 0x04034b50);
+
+  const badSaveName = await client.callTool({
+    name: 'app_save_download',
+    arguments: { root: repoDir, relPath: 'sample.bin', destDir: dlDest, filename: '../evil.bin' },
+  });
+  assert.equal(badSaveName.isError, true);
+
+  // 7. Preferences persistence (including code & folder themes, folder icon style, and download settings)
   const prefRes = await client.callTool({
     name: 'app_save_prefs',
-    arguments: { ignoreBlur: true, ignoreOpacity: 0.38, lang: 'en', codeTheme: 'rosepine', folderTheme: 'pastel', folderStyle: 'outline' },
+    arguments: {
+      ignoreBlur: true,
+      ignoreOpacity: 0.38,
+      lang: 'en',
+      codeTheme: 'rosepine',
+      folderTheme: 'pastel',
+      folderStyle: 'outline',
+      downloadMode: 'browser',
+      downloadDir: dlDest,
+      downloadAskPath: false,
+    },
   });
   assert.equal(prefRes.structuredContent.prefs.ignoreBlur, true);
   assert.equal(prefRes.structuredContent.prefs.ignoreOpacity, 0.38);
@@ -333,6 +410,9 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(prefRes.structuredContent.prefs.codeTheme, 'rosepine');
   assert.equal(prefRes.structuredContent.prefs.folderTheme, 'pastel');
   assert.equal(prefRes.structuredContent.prefs.folderStyle, 'outline');
+  assert.equal(prefRes.structuredContent.prefs.downloadMode, 'browser');
+  assert.equal(prefRes.structuredContent.prefs.downloadDir, dlDest);
+  assert.equal(prefRes.structuredContent.prefs.downloadAskPath, false);
 
   // 8. Performance smoke check on a synthetic 200-entry repo (zero machine-local paths)
   const perfDir = path.join(base, 'perf-repo');
@@ -517,6 +597,36 @@ test('FileTree native Sidecar HTTP server serves UI, enforces auth, and executes
   );
   assert.equal(dlBadRes.status, 400);
 
+  // Sidecar GET /api/list_subfolders and token-protected POST /api/save_download
+  const sidecarDlDir = path.join(base, 'sidecar-dl');
+  fs.mkdirSync(path.join(sidecarDlDir, 'nested'), { recursive: true });
+  const subListRes = await fetch(`${baseUrl}/api/list_subfolders?dir=${encodeURIComponent(sidecarDlDir)}`);
+  assert.equal(subListRes.status, 200);
+  const subListData = await subListRes.json();
+  assert.equal(subListData.dir, sidecarDlDir);
+  assert.deepEqual(
+    subListData.folders.map((f) => f.name),
+    ['nested'],
+  );
+
+  const unauthSaveDl = await fetch(`${baseUrl}/api/save_download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ root: repoDir, relPath: 'sample.bin', destDir: sidecarDlDir }),
+  });
+  assert.equal(unauthSaveDl.status, 401);
+
+  const sidecarSaved = await postApi('save_download', {
+    root: repoDir,
+    relPath: 'sub',
+    destDir: sidecarDlDir,
+    filename: 'exported.zip',
+  });
+  assert.equal(sidecarSaved.status, 200);
+  assert.equal(sidecarSaved.data.filename, 'exported.zip');
+  assert.equal(sidecarSaved.data.isArchive, true);
+  assert.ok(fs.existsSync(sidecarSaved.data.savedPath));
+
   console.log(`Sidecar HTTP bootstrap + gitignore completed in ${ms.toFixed(1)} ms`);
 });
 
@@ -560,13 +670,28 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.equal(hl.getLanguageDisplayName('.sv', 'top.sv'), 'SystemVerilog');
   assert.equal(hl.getLanguageDisplayName('.rs', 'lib.rs'), 'Rust');
 
-  // Markdown fenced code block language aliases (python, typescript, rust)
+  // Markdown fenced code block language aliases & header bar (python, typescript, rust)
   const mdPreview = hl.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
   assert.ok(mdPreview.includes('tok-kw') && mdPreview.includes('tok-fn') && mdPreview.includes('tok-num'));
+  assert.ok(mdPreview.includes('md-code-block') && mdPreview.includes('md-code-lang'));
+
+  // CSV/TSV preview table and Linguist accent color
+  const csvHtml = hl.renderCsvTablePreview('name,note\n"Alice, Jr.",<script>\nBob,42\n', false);
+  assert.ok(csvHtml.includes('csv-table') && csvHtml.includes('Alice, Jr.') && csvHtml.includes('&lt;script&gt;'));
+  assert.equal(hl.getLanguageAccentColor('.py', 'main.py').toLowerCase(), '#3572a5');
+  assert.equal(hl.getLanguageAccentColor('.ts', 'index.ts').toLowerCase(), '#3178c6');
 
   // VS Code-style icons & CSS-tokenized folders (Material badges, outline, minimal)
   const pyIcon = ic.fileIconHtml('app.py', '.py', 'file');
   assert.ok(pyIcon.includes('#3776AB') && pyIcon.includes('#FFD43B'));
+  const csvIcon = ic.fileIconHtml('metrics.csv', '.csv', 'file');
+  assert.ok(csvIcon.includes('#10B981'));
+  const envIcon = ic.fileIconHtml('.env.local', '.local', 'file');
+  assert.ok(envIcon.includes('#EAB308'));
+  const nbIcon = ic.fileIconHtml('exp.ipynb', '.ipynb', 'file');
+  assert.ok(nbIcon.includes('#F97316'));
+  const licIcon = ic.fileIconHtml('LICENSE', '', 'file');
+  assert.ok(licIcon.includes('#F59E0B'));
   const pycacheDir = ic.fileIconHtml('__pycache__', '', 'dir', false, undefined, 'material');
   assert.ok(pycacheDir.includes('fd-py') && pycacheDir.includes('folder-mini-emblem'));
   const srcDir = ic.fileIconHtml('src', '', 'dir', true, undefined, 'material');

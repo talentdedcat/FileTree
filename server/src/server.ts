@@ -20,10 +20,12 @@ import {
   deleteEntry,
   duplicateEntry,
   listDirectory,
+  listSubfolders,
   prepareDownloadEntry,
   readFileEntry,
   renameEntry,
   resolveInsideRoot,
+  saveDownloadToPath,
   searchWorkspace,
   validateRootDir,
   writeFileEntry,
@@ -36,7 +38,7 @@ import {
   getGitStatus,
   listChangedFilesUnderRoot,
 } from './git.js';
-import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
+import { discoverWorkspaces, getDownloadDefaults, PrefsStore, resolveDefaultRoot } from './prefs.js';
 
 const APP_URI = 'ui://filetree/app.html';
 
@@ -177,7 +179,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
           prefs = await prefsStore.rememberRoot(root);
         }
 
-        const [workspaces, listing] = await Promise.all([
+        const [workspaces, listing, downloadDefaults] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, '', {
             showHidden: prefs.showHidden,
@@ -188,6 +190,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false,
           }),
+          getDownloadDefaults(),
         ]);
 
         const gitLabel = listing.git.isRepo
@@ -203,6 +206,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
           workspaces,
           prefs,
           listing,
+          downloadDefaults,
           initialFileRel: initialFileRel || undefined,
         });
       } catch (err) {
@@ -228,7 +232,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
       try {
         const prefs = await prefsStore.load();
         const root = await resolveDefaultRoot(requestedRoot || undefined, prefs);
-        const [workspaces, listing] = await Promise.all([
+        const [workspaces, listing, downloadDefaults] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, '', {
             showHidden: prefs.showHidden,
@@ -239,8 +243,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false,
           }),
+          getDownloadDefaults(),
         ]);
-        return okResult('ok', { kind: 'bootstrap', root, workspaces, prefs, listing });
+        return okResult('ok', { kind: 'bootstrap', root, workspaces, prefs, listing, downloadDefaults });
       } catch (err) {
         return errResult(err);
       }
@@ -260,7 +265,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
       try {
         const root = await resolveDefaultRoot(rawRoot, await prefsStore.load());
         const prefs = await prefsStore.rememberRoot(root);
-        const [workspaces, listing] = await Promise.all([
+        const [workspaces, listing, downloadDefaults] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, '', {
             showHidden: prefs.showHidden,
@@ -271,8 +276,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false,
           }),
+          getDownloadDefaults(),
         ]);
-        return okResult('ok', { kind: 'root_state', root, workspaces, prefs, listing });
+        return okResult('ok', { kind: 'root_state', root, workspaces, prefs, listing, downloadDefaults });
       } catch (err) {
         return errResult(err);
       }
@@ -560,6 +566,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
         codeTheme: z.enum(['one', 'catppuccin', 'github', 'tokyo', 'dracula', 'nord', 'solarized', 'gruvbox', 'rosepine', 'vscode']).optional(),
         folderTheme: z.enum(['semantic', 'vibrant', 'pastel', 'nordic', 'mono']).optional(),
         folderStyle: z.enum(['material', 'outline', 'minimal']).optional(),
+        downloadMode: z.enum(['browser', 'path']).optional(),
+        downloadDir: z.string().optional(),
+        downloadAskPath: z.boolean().optional(),
         ignoreMode: z.enum(['dim', 'hide', 'normal']).optional(),
         ignoreItalic: z.boolean().optional(),
         ignoreBlur: z.boolean().optional(),
@@ -607,6 +616,54 @@ export function createFileTreeServer(dataDir: string): McpServer {
           isArchive: dl.isArchive,
           fileCount: dl.fileCount,
         });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_list_subfolders',
+    {
+      description: 'List immediate subdirectories for the download destination picker.',
+      inputSchema: z.object({
+        dir: z.string().default(''),
+        showHidden: z.boolean().optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ dir, showHidden }) => {
+      try {
+        const res = await listSubfolders(dir, showHidden ?? false);
+        return okResult('ok', { kind: 'subfolders', ...res });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_save_download',
+    {
+      description: 'Save a workspace file or zipped folder directly into a chosen destination directory.',
+      inputSchema: z.object({
+        root: z.string().min(1),
+        relPath: z.string().default(''),
+        destDir: z.string().min(1),
+        filename: z.string().optional(),
+        inlineContent: z.string().optional(),
+        overwrite: z.boolean().optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ root, relPath, destDir, filename, inlineContent, overwrite }) => {
+      try {
+        const saved = await saveDownloadToPath(root, relPath, destDir, {
+          filename,
+          inlineContent,
+          overwrite,
+        });
+        return okResult('saved', { kind: 'download_saved', ...saved });
       } catch (err) {
         return errResult(err);
       }

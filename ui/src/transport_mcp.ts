@@ -12,10 +12,13 @@ import { z } from 'zod';
 import {
   pathToFileUri,
   triggerBrowserDownload,
+  tryOpenNativeSavePicker,
+  writeBlobToHandle,
   type ChatAttachPayload,
   type DownloadOptions,
   type DownloadResult,
   type FileTreeTransport,
+  type SendToChatResult,
   type TransportHandlers,
 } from './transport.js';
 
@@ -23,6 +26,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   bootstrap: 'app_bootstrap',
   switch_root: 'app_switch_root',
   list_dir: 'app_list_dir',
+  list_subfolders: 'app_list_subfolders',
   read_file: 'app_read_file',
   write_file: 'app_write_file',
   create_entry: 'app_create_entry',
@@ -36,6 +40,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   save_prefs: 'app_save_prefs',
   toggle_pin: 'app_toggle_pin',
   download_entry: 'app_download_entry',
+  save_download: 'app_save_download',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -57,6 +62,7 @@ function base64ToUint8Array(b64: string): Uint8Array {
 export function createMcpTransport(): FileTreeTransport {
   const app = new App({ name: 'FileTree', version: '1.1.0' }, {});
   let canUpdateContext = false;
+  let canSendMessage = false;
   let canHostDownload = false;
   let receivedBootstrap = false;
   const attachedFiles = new Map<string, { sig: string; label: string; body: string }>();
@@ -96,10 +102,14 @@ export function createMcpTransport(): FileTreeTransport {
       return canUpdateContext;
     },
 
+    canSendToChat(): boolean {
+      return canSendMessage;
+    },
+
     canOpenNativeFile(): boolean {
       // Conversation-bound MCP views can open workspace files in the right aux pane;
       // global views have no aux pane (and also lack updateModelContext).
-      return canUpdateContext;
+      return canUpdateContext || canSendMessage;
     },
 
     getAttachedPaths(): ReadonlySet<string> {
@@ -154,7 +164,34 @@ export function createMcpTransport(): FileTreeTransport {
       return 'attached';
     },
 
+    async sendToChat(message: string): Promise<SendToChatResult> {
+      if (!canSendMessage) {
+        return { ok: false, error: 'Current view is not attached to a conversation.' };
+      }
+      try {
+        const res = await app.sendMessage({
+          role: 'user',
+          content: [{ type: 'text', text: message }],
+        });
+        if (res?.isError) return { ok: false, error: 'Host declined message send.' };
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+
     async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {
+      const fallbackName =
+        opts?.filename || relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
+
+      let pickerHandle: Awaited<ReturnType<typeof tryOpenNativeSavePicker>> = null;
+      if (!canHostDownload && opts?.preferSavePicker !== false) {
+        pickerHandle = await tryOpenNativeSavePicker(fallbackName);
+        if (pickerHandle === 'cancelled') {
+          return { filename: fallbackName, isArchive: fallbackName.endsWith('.zip'), via: 'picker', cancelled: true };
+        }
+      }
+
       if (opts?.inlineContent !== undefined && opts.filename) {
         const mimeType = opts.mimeType || 'text/plain; charset=utf-8';
         if (canHostDownload) {
@@ -170,10 +207,15 @@ export function createMcpTransport(): FileTreeTransport {
               },
             ],
           });
-          if (!res?.isError) return { filename: opts.filename, isArchive: false };
+          if (!res?.isError) return { filename: opts.filename, isArchive: false, via: 'host' };
         }
-        triggerBrowserDownload(new Blob([opts.inlineContent], { type: mimeType }), opts.filename);
-        return { filename: opts.filename, isArchive: false };
+        const blob = new Blob([opts.inlineContent], { type: mimeType });
+        if (pickerHandle) {
+          await writeBlobToHandle(pickerHandle, blob);
+          return { filename: pickerHandle.name || opts.filename, isArchive: false, via: 'picker' };
+        }
+        triggerBrowserDownload(blob, opts.filename);
+        return { filename: opts.filename, isArchive: false, via: 'browser' };
       }
 
       const res = await callTool<{
@@ -182,6 +224,7 @@ export function createMcpTransport(): FileTreeTransport {
         base64: string;
         isArchive: boolean;
       }>('download_entry', { root, relPath });
+      const finalName = opts?.filename || res.filename;
 
       if (canHostDownload) {
         try {
@@ -190,7 +233,7 @@ export function createMcpTransport(): FileTreeTransport {
               {
                 type: 'resource',
                 resource: {
-                  uri: `file:///${encodeURIComponent(res.filename)}`,
+                  uri: `file:///${encodeURIComponent(finalName)}`,
                   mimeType: res.mimeType,
                   blob: res.base64,
                 },
@@ -198,7 +241,7 @@ export function createMcpTransport(): FileTreeTransport {
             ],
           });
           if (!hostRes?.isError) {
-            return { filename: res.filename, isArchive: res.isArchive };
+            return { filename: finalName, isArchive: res.isArchive, via: 'host' };
           }
         } catch {
           // Fall through to client Blob download if host rejects ui/download-file.
@@ -207,8 +250,12 @@ export function createMcpTransport(): FileTreeTransport {
 
       const bytes = base64ToUint8Array(res.base64);
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: res.mimeType });
-      triggerBrowserDownload(blob, res.filename);
-      return { filename: res.filename, isArchive: res.isArchive };
+      if (pickerHandle) {
+        await writeBlobToHandle(pickerHandle, blob);
+        return { filename: pickerHandle.name || finalName, isArchive: res.isArchive, via: 'picker' };
+      }
+      triggerBrowserDownload(blob, finalName);
+      return { filename: finalName, isArchive: res.isArchive, via: 'browser' };
     },
 
     setTabTitle(): void {
@@ -247,6 +294,7 @@ export function createMcpTransport(): FileTreeTransport {
 
       const caps = app.getHostCapabilities();
       canUpdateContext = Boolean(caps?.updateModelContext);
+      canSendMessage = Boolean(caps?.message);
       canHostDownload = Boolean(caps?.downloadFile);
       handlers.onCapabilitiesChange();
 

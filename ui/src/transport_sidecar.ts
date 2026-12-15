@@ -11,10 +11,13 @@ import {
   fileUriToPath,
   pathToFileUri,
   triggerBrowserDownload,
+  tryOpenNativeSavePicker,
+  writeBlobToHandle,
   type ChatAttachPayload,
   type DownloadOptions,
   type DownloadResult,
   type FileTreeTransport,
+  type SendToChatResult,
   type TransportHandlers,
 } from './transport.js';
 
@@ -33,6 +36,9 @@ interface SidecarBridge {
   fetch?: (url: string, options?: RequestInit) => Promise<Response>;
   getWorkspaceUris?: () => Promise<string[]>;
   onWorkspaceChange?: (listener: (uris: string[]) => void) => () => void;
+  agent?: {
+    sendMessage?: (message: string, convId?: string) => Promise<unknown>;
+  };
   ui?: {
     toggleAuxPane?: (req: Record<string, unknown>) => void;
     addArtifactComment?: (req: ArtifactCommentRequest) => void;
@@ -52,6 +58,7 @@ declare global {
 const READ_ACTIONS = new Set([
   'bootstrap',
   'list_dir',
+  'list_subfolders',
   'read_file',
   'search',
   'git_changed',
@@ -173,6 +180,10 @@ export function createSidecarTransport(): FileTreeTransport {
       return window.parent !== window && Boolean(sidecar()?.ui?.addArtifactComment);
     },
 
+    canSendToChat(): boolean {
+      return Boolean(sidecar()?.agent?.sendMessage && sidecar()?.conversationId);
+    },
+
     canOpenNativeFile(): boolean {
       return window.parent !== window && Boolean(sidecar()?.ui?.toggleAuxPane);
     },
@@ -191,6 +202,23 @@ export function createSidecarTransport(): FileTreeTransport {
       if (!fn) return false;
       fn({ tabType: 'fileView', uri: pathToFileUri(absPath) });
       return true;
+    },
+
+    async sendToChat(message: string): Promise<SendToChatResult> {
+      const sendFn = sidecar()?.agent?.sendMessage;
+      const convId = sidecar()?.conversationId;
+      if (!sendFn || !convId) {
+        return { ok: false, error: 'No active Antigravity conversation bound to this pane.' };
+      }
+      try {
+        const res = (await sendFn(message, convId)) as { error?: string } | undefined;
+        if (res && typeof res.error === 'string' && res.error) {
+          return { ok: false, error: res.error };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
     },
 
     async toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {
@@ -228,10 +256,26 @@ export function createSidecarTransport(): FileTreeTransport {
     },
 
     async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {
+      const fallbackName =
+        opts?.filename || relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
+
+      // Call native OS Save As picker immediately inside click gesture if requested and allowed by host.
+      let pickerHandle: Awaited<ReturnType<typeof tryOpenNativeSavePicker>> = null;
+      if (opts?.preferSavePicker !== false) {
+        pickerHandle = await tryOpenNativeSavePicker(fallbackName);
+        if (pickerHandle === 'cancelled') {
+          return { filename: fallbackName, isArchive: fallbackName.endsWith('.zip'), via: 'picker', cancelled: true };
+        }
+      }
+
       if (opts?.inlineContent !== undefined && opts.filename) {
         const blob = new Blob([opts.inlineContent], { type: opts.mimeType || 'text/plain; charset=utf-8' });
+        if (pickerHandle) {
+          await writeBlobToHandle(pickerHandle, blob);
+          return { filename: pickerHandle.name || opts.filename, isArchive: false, via: 'picker' };
+        }
         triggerBrowserDownload(blob, opts.filename);
-        return { filename: opts.filename, isArchive: false };
+        return { filename: opts.filename, isArchive: false, via: 'browser' };
       }
 
       const controller = new AbortController();
@@ -248,11 +292,14 @@ export function createSidecarTransport(): FileTreeTransport {
         }
         const blob = await res.blob();
         const headerName = res.headers.get('X-FileTree-Filename');
-        const fallbackName = relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
-        const filename = headerName ? decodeURIComponent(headerName) : fallbackName;
+        const filename = opts?.filename || (headerName ? decodeURIComponent(headerName) : fallbackName);
         const isArchive = res.headers.get('X-FileTree-Archive') === '1' || filename.endsWith('.zip');
+        if (pickerHandle) {
+          await writeBlobToHandle(pickerHandle, blob);
+          return { filename: pickerHandle.name || filename, isArchive, via: 'picker' };
+        }
         triggerBrowserDownload(blob, filename);
-        return { filename, isArchive };
+        return { filename, isArchive, via: 'browser' };
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') {
           throw new Error('Download timed out');
