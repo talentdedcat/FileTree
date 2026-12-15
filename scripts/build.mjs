@@ -27,27 +27,7 @@ const pruneZodLocalesPlugin = {
   },
 };
 
-// The browser UI never converts Zod schemas to/from JSON Schema; stub those converters in the UI bundle only.
-const pruneUiZodJsonSchemaPlugin = {
-  name: 'prune-ui-zod-json-schema',
-  setup(b) {
-    b.onLoad({ filter: /zod[\\/]v4[\\/]classic[\\/]from-json-schema\.js$/ }, () => ({
-      contents: 'export function fromJSONSchema() { throw new Error("fromJSONSchema not bundled in UI"); }\n',
-      loader: 'js',
-    }));
-    b.onLoad({ filter: /zod[\\/]v4[\\/]core[\\/]json-schema-processors\.js$/ }, () => ({
-      contents:
-        'export const allProcessors = {};\nexport function toJSONSchema() { throw new Error("toJSONSchema not bundled in UI"); }\n',
-      loader: 'js',
-    }));
-    b.onLoad({ filter: /zod[\\/]v4[\\/]core[\\/]json-schema-generator\.js$/ }, () => ({
-      contents:
-        'export class JSONSchemaGenerator {}\nexport function toJSONSchema() { throw new Error("toJSONSchema not bundled in UI"); }\n',
-      loader: 'js',
-    }));
-  },
-};
-
+// The browser UI uses a lightweight zero-dependency MCP Apps bridge (no Zod bundled).
 async function buildMcpServer() {
   const entry = path.join(rootDir, 'server', 'src', 'server.ts');
   const outfile = path.join(rootDir, 'server', 'dist', 'server.mjs');
@@ -94,7 +74,6 @@ async function buildMcpUi(minifiedCss) {
     minify: true,
     format: 'iife',
     target: ['es2020'],
-    plugins: [pruneZodLocalesPlugin, pruneUiZodJsonSchemaPlugin],
     write: false,
   });
 
@@ -111,6 +90,7 @@ async function buildMcpUi(minifiedCss) {
 </head>
 <body>
   <div id="root"></div>
+  <script>window.__FILETREE_BOOT__=/*__FILETREE_BOOT__*/null;</script>
   <script>${bundledJs}</script>
 </body>
 </html>

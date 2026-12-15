@@ -183,6 +183,7 @@ const state = {
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
+let prefsDirtyLocally = false;
 
 // DOM container refs
 let elShell!: HTMLDivElement;
@@ -193,6 +194,80 @@ let elViewerPane!: HTMLDivElement;
 let elStatusbar!: HTMLDivElement;
 let elOverlay!: HTMLDivElement;
 let elToasts!: HTMLDivElement;
+let elTooltip!: HTMLDivElement;
+
+// Delayed bilingual hover tooltip controller (VS Code-style cold/warm handoff)
+const TOOLTIP_COLD_DELAY_MS = 420;
+const TOOLTIP_WARM_DELAY_MS = 130;
+const TOOLTIP_WARM_WINDOW_MS = 550;
+let tipTimer: ReturnType<typeof setTimeout> | null = null;
+let tipTarget: HTMLElement | null = null;
+let tipVisible = false;
+let tipLastHiddenAt = 0;
+
+function hideTooltip(): void {
+  if (tipTimer) {
+    clearTimeout(tipTimer);
+    tipTimer = null;
+  }
+  if (tipVisible && elTooltip) {
+    elTooltip.classList.remove('visible');
+    elTooltip.setAttribute('aria-hidden', 'true');
+    tipVisible = false;
+    tipLastHiddenAt = Date.now();
+  }
+  tipTarget = null;
+}
+
+function showTooltipFor(target: HTMLElement): void {
+  if (!elTooltip || !target.isConnected) {
+    hideTooltip();
+    return;
+  }
+  const text = target.dataset.tip;
+  if (!text) {
+    hideTooltip();
+    return;
+  }
+  elTooltip.textContent = text;
+  elTooltip.classList.remove('visible');
+  elTooltip.style.left = '0px';
+  elTooltip.style.top = '0px';
+
+  const rect = target.getBoundingClientRect();
+  const tipRect = elTooltip.getBoundingClientRect();
+  const margin = 8;
+  const gap = 7;
+
+  let top = rect.bottom + gap;
+  if (top + tipRect.height > window.innerHeight - margin && rect.top - tipRect.height - gap >= margin) {
+    top = rect.top - tipRect.height - gap;
+  }
+  top = Math.max(margin, Math.min(top, window.innerHeight - tipRect.height - margin));
+
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+
+  elTooltip.style.left = `${Math.round(left)}px`;
+  elTooltip.style.top = `${Math.round(top)}px`;
+  elTooltip.setAttribute('aria-hidden', 'false');
+  elTooltip.classList.add('visible');
+  tipVisible = true;
+}
+
+function scheduleTooltip(target: HTMLElement): void {
+  if (tipTarget === target) return;
+  const wasWarm = tipVisible || Date.now() - tipLastHiddenAt < TOOLTIP_WARM_WINDOW_MS;
+  hideTooltip();
+  tipTarget = target;
+  const delay = wasWarm ? TOOLTIP_WARM_DELAY_MS : TOOLTIP_COLD_DELAY_MS;
+  tipTimer = setTimeout(() => {
+    tipTimer = null;
+    if (tipTarget === target) {
+      showTooltipFor(target);
+    }
+  }, delay);
+}
 
 function t(): Messages {
   return getMessages(state.prefs.lang);
@@ -518,6 +593,28 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   const workspaces = (payload.workspaces as WorkspaceItem[]) || [];
   const prefs = { ...DEFAULT_PREFS, ...((payload.prefs as Partial<UserPrefs>) || {}) };
   const listing = payload.listing as DirListing;
+  const initialFileRel = typeof payload.initialFileRel === 'string' ? payload.initialFileRel : '';
+
+  // When SSR preboot already rendered this exact root, merge fresh server state
+  // seamlessly without discarding user clicks, expanded folders, or open tabs.
+  if (state.bootstrapped && state.root === root && payload.kind === 'bootstrap') {
+    state.loadingRoot = false;
+    state.bootError = '';
+    state.workspaces = workspaces;
+    if (!prefsDirtyLocally) state.prefs = prefs;
+    if (listing) {
+      state.git = listing.git ?? state.git;
+      state.dirCache.set('', listing);
+    }
+    applyStyleVars();
+    renderTopbar();
+    renderTreePane();
+    renderStatusbar();
+    if (initialFileRel) {
+      void revealAndOpenFile(initialFileRel);
+    }
+    return;
+  }
 
   state.bootstrapped = true;
   state.loadingRoot = false;
@@ -542,7 +639,6 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   activeTransport.setTabTitle(folderName ? `FileTree · ${folderName}` : 'FileTree');
   renderAll();
 
-  const initialFileRel = typeof payload.initialFileRel === 'string' ? payload.initialFileRel : '';
   if (initialFileRel) {
     void revealAndOpenFile(initialFileRel);
   }
@@ -834,6 +930,7 @@ async function runSearch(): Promise<void> {
 }
 
 async function updatePrefs(patch: Partial<UserPrefs>, reloadTree = false): Promise<void> {
+  prefsDirtyLocally = true;
   state.prefs = { ...state.prefs, ...patch };
   applyStyleVars();
 
@@ -1290,7 +1387,7 @@ function updateSelectionFloat(): void {
   btn.id = 'sel-float-btn';
   btn.type = 'button';
   btn.className = 'sel-float-btn';
-  btn.title = t().citeSelectionToChat(sel.lineRange);
+  btn.dataset.tip = t().citeSelectionToChat(sel.lineRange);
   btn.innerHTML = `${ICONS.chatAttach}<span>${escapeHtml(t().floatCiteLabel(sel.lineRange))}</span>`;
   btn.style.visibility = 'hidden';
   elShell.appendChild(btn);
@@ -1479,7 +1576,7 @@ function renderTopbar(): void {
   }
 
   const gitPillHtml = state.git.isRepo
-    ? `<button class="git-pill${state.git.changedCount > 0 ? ' has-changes' : ''}" data-action="open-changes" title="${escapeHtml(state.git.repoRoot)}">
+    ? `<button class="git-pill${state.git.changedCount > 0 ? ' has-changes' : ''}" data-action="open-changes" data-tip="${escapeHtml(msg.tipGitPill(state.git.branch, state.git.changedCount, state.git.repoRoot))}">
         ${ICONS.gitBranch}
         <span>${escapeHtml(state.git.branch)}</span>
         ${state.git.changedCount > 0 ? `<span class="git-count">${state.git.changedCount}</span>` : ''}
@@ -1488,16 +1585,16 @@ function renderTopbar(): void {
 
   elTopbar.innerHTML = `
     <div class="ws-picker">
-      <select class="ws-select" id="ws-select" title="${escapeHtml(msg.switchWorkspace)}">
+      <select class="ws-select" id="ws-select" data-tip="${escapeHtml(msg.tipSwitchWorkspace)}">
         ${optionsHtml}
       </select>
       <div class="path-input-wrap">
-        <input class="path-input" id="path-input" type="text" value="${escapeHtml(state.root)}" placeholder="${escapeHtml(msg.openPathPlaceholder)}" spellcheck="false" />
-        <button class="icon-btn" data-action="parent-dir" title="${escapeHtml(msg.parentDir)}">${ICONS.up}</button>
+        <input class="path-input" id="path-input" type="text" value="${escapeHtml(state.root)}" placeholder="${escapeHtml(msg.openPathPlaceholder)}" data-tip="${escapeHtml(msg.tipPathInput)}" spellcheck="false" />
+        <button class="icon-btn" data-action="parent-dir" data-tip="${escapeHtml(msg.tipParentDir)}">${ICONS.up}</button>
       </div>
     </div>
     ${gitPillHtml}
-    <button class="icon-btn${state.settingsOpen ? ' active' : ''}" data-action="toggle-settings" title="${escapeHtml(msg.settings)}">${ICONS.sliders}</button>
+    <button class="icon-btn${state.settingsOpen ? ' active' : ''}" data-action="toggle-settings" data-tip="${escapeHtml(msg.tipSettings)}">${ICONS.sliders}</button>
   `;
 }
 
@@ -1554,20 +1651,20 @@ function renderTreeRow(row: VisibleRow): string {
   }
 
   const chevHtml = isFolder
-    ? `<span class="chev-slot">${state.loadingDirs.has(entry.relPath) ? '·' : isExpanded ? ICONS.chevronDown : ICONS.chevronRight}</span>`
+    ? `<span class="chev-slot" data-tip="${escapeHtml(isExpanded ? msg.tipChevCollapse : msg.tipChevExpand)}">${state.loadingDirs.has(entry.relPath) ? '·' : isExpanded ? ICONS.chevronDown : ICONS.chevronRight}</span>`
     : '<span class="chev-slot"></span>';
 
   let gitDecor = '';
   if (state.prefs.showGitStatus) {
     if (entry.gitStatus) {
-      gitDecor = `<span class="git-badge gs-${entry.gitStatus.kind}">${escapeHtml(entry.gitStatus.code)}</span>`;
+      gitDecor = `<span class="git-badge gs-${entry.gitStatus.kind}" data-tip="${escapeHtml(msg.tipGitStatus(entry.gitStatus.code, entry.gitStatus.kind))}">${escapeHtml(entry.gitStatus.code)}</span>`;
     } else if (isFolder && entry.gitDirStatus) {
-      gitDecor = `<span class="git-dir-dot gs-${entry.gitDirStatus}"></span>`;
+      gitDecor = `<span class="git-dir-dot gs-${entry.gitDirStatus}" data-tip="${escapeHtml(msg.tipGitDirStatus(entry.gitDirStatus))}"></span>`;
     }
   }
   const ignoredTag =
     entry.ignored && state.prefs.ignoreMode === 'normal'
-      ? `<span class="pill pill-ignored">${escapeHtml(msg.ignoredBadge)}</span>`
+      ? `<span class="pill pill-ignored" data-tip="${escapeHtml(msg.tipIgnoredEntry)}">${escapeHtml(msg.ignoredBadge)}</span>`
       : '';
 
   const titleParts = [entry.relPath];
@@ -1575,18 +1672,23 @@ function renderTreeRow(row: VisibleRow): string {
   if (entry.linkTarget) titleParts.push(`→ ${entry.linkTarget}`);
   if (entry.kind === 'file') titleParts.push(formatBytes(entry.size));
 
-  const rowPrimaryBtn = isFolder
-    ? `<button class="row-mini-btn" data-row-act="new-file" title="${escapeHtml(msg.newFile)}">${ICONS.newFile}</button>`
-    : `<button class="row-mini-btn" data-row-act="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>`;
+  const symTip = entry.kind === 'symlink' ? msg.tipSymlink(entry.linkTarget) : undefined;
 
-  const sizeHint = !isFolder && entry.kind === 'file' ? `<span class="row-size">${formatCompactSize(entry.size)}</span>` : '';
+  const rowPrimaryBtn = isFolder
+    ? `<button class="row-mini-btn" data-row-act="new-file" data-tip="${escapeHtml(msg.tipRowNewFile)}">${ICONS.newFile}</button>`
+    : `<button class="row-mini-btn" data-row-act="attach-chat" data-tip="${escapeHtml(msg.tipAttachToChat)}">${ICONS.chatAttach}</button>`;
+
+  const sizeHint =
+    !isFolder && entry.kind === 'file'
+      ? `<span class="row-size" data-tip="${escapeHtml(msg.tipFileSize(formatBytes(entry.size)))}">${formatCompactSize(entry.size)}</span>`
+      : '';
 
   return `
-    <div class="${classes.join(' ')}" draggable="true" data-rel="${escapeHtml(entry.relPath)}" data-abs="${escapeHtml(entry.absPath)}" data-kind="${entry.kind}" data-isdir="${isFolder ? '1' : '0'}" title="${escapeHtml(titleParts.join(' · '))}">
+    <div class="${classes.join(' ')}" draggable="true" data-rel="${escapeHtml(entry.relPath)}" data-abs="${escapeHtml(entry.absPath)}" data-kind="${entry.kind}" data-isdir="${isFolder ? '1' : '0'}" data-tip="${escapeHtml(titleParts.join(' · '))}">
       <span class="indent-guides">${guides}</span>
       <div class="row-inner">
         ${chevHtml}
-        ${fileIconHtml(entry.name, entry.ext, entry.kind, isExpanded, entry.linkTargetKind, state.prefs.folderStyle)}
+        ${fileIconHtml(entry.name, entry.ext, entry.kind, isExpanded, entry.linkTargetKind, state.prefs.folderStyle, symTip)}
         <span class="row-name">${escapeHtml(entry.name)}</span>
         ${ignoredTag}
         ${sizeHint}
@@ -1594,8 +1696,8 @@ function renderTreeRow(row: VisibleRow): string {
       </div>
       <div class="row-hover-actions">
         ${rowPrimaryBtn}
-        <button class="row-mini-btn" data-row-act="rename" title="${escapeHtml(msg.rename)} (F2)">${ICONS.rename}</button>
-        <button class="row-mini-btn danger" data-row-act="delete" title="${escapeHtml(msg.delete)}">${ICONS.trash}</button>
+        <button class="row-mini-btn" data-row-act="rename" data-tip="${escapeHtml(msg.tipRename)}">${ICONS.rename}</button>
+        <button class="row-mini-btn danger" data-row-act="delete" data-tip="${escapeHtml(msg.tipDelete)}">${ICONS.trash}</button>
       </div>
     </div>
   `;
@@ -1613,18 +1715,18 @@ function renderTreePane(): void {
   const headerHtml = `
     <div class="tree-header">
       <div class="pane-tabs">
-        <button class="pane-tab${state.paneTab === 'files' ? ' active' : ''}" data-tab="files">${escapeHtml(msg.tabFiles)}</button>
-        <button class="pane-tab${state.paneTab === 'changes' ? ' active' : ''}" data-tab="changes">
+        <button class="pane-tab${state.paneTab === 'files' ? ' active' : ''}" data-tab="files" data-tip="${escapeHtml(msg.tipTabFiles)}">${escapeHtml(msg.tabFiles)}</button>
+        <button class="pane-tab${state.paneTab === 'changes' ? ' active' : ''}" data-tab="changes" data-tip="${escapeHtml(msg.tipTabChanges(state.git.changedCount))}">
           ${escapeHtml(msg.tabChanges)}
           ${state.git.changedCount > 0 ? `<span class="tab-badge">${state.git.changedCount}</span>` : ''}
         </button>
-        <button class="pane-tab${state.paneTab === 'search' ? ' active' : ''}" data-tab="search">${escapeHtml(msg.tabSearch)}</button>
+        <button class="pane-tab${state.paneTab === 'search' ? ' active' : ''}" data-tab="search" data-tip="${escapeHtml(msg.tipTabSearch)}">${escapeHtml(msg.tabSearch)}</button>
       </div>
       <div class="tree-actions">
-        <button class="icon-btn" data-action="new-file" title="${escapeHtml(msg.newFile)}">${ICONS.newFile}</button>
-        <button class="icon-btn" data-action="new-folder" title="${escapeHtml(msg.newFolder)}">${ICONS.newFolder}</button>
-        <button class="icon-btn" data-action="collapse-all" title="${escapeHtml(msg.collapseAll)}">${ICONS.collapseAll}</button>
-        <button class="icon-btn" data-action="refresh" title="${escapeHtml(msg.refresh)}">${ICONS.refresh}</button>
+        <button class="icon-btn" data-action="new-file" data-tip="${escapeHtml(msg.tipNewFile)}">${ICONS.newFile}</button>
+        <button class="icon-btn" data-action="new-folder" data-tip="${escapeHtml(msg.tipNewFolder)}">${ICONS.newFolder}</button>
+        <button class="icon-btn" data-action="collapse-all" data-tip="${escapeHtml(msg.tipCollapseAll)}">${ICONS.collapseAll}</button>
+        <button class="icon-btn" data-action="refresh" data-tip="${escapeHtml(msg.tipRefresh)}">${ICONS.refresh}</button>
       </div>
     </div>
   `;
@@ -1684,7 +1786,7 @@ function renderTreePane(): void {
         <div class="filter-input-box">
           ${ICONS.search}
           <input class="filter-input" id="tree-filter-input" type="text" value="${escapeHtml(state.treeFilter)}" placeholder="${escapeHtml(msg.filterTreePlaceholder)}" spellcheck="false" />
-          ${state.treeFilter ? `<button class="row-mini-btn" data-action="clear-filter">${ICONS.close}</button>` : ''}
+          ${state.treeFilter ? `<button class="row-mini-btn" data-action="clear-filter" data-tip="${escapeHtml(msg.tipClearFilter)}">${ICONS.close}</button>` : ''}
         </div>
       </div>
       <div class="tree-scroll" tabindex="0">${listContent}</div>
@@ -1708,7 +1810,7 @@ function renderTreePane(): void {
                 ${fileIconHtml(f.name, ext, 'file')}
                 <span class="flat-name gs-${f.status.kind}">${escapeHtml(f.name)}</span>
                 <span class="flat-dir">${escapeHtml(f.dir)}</span>
-                <span class="git-badge gs-${f.status.kind}">${escapeHtml(f.status.code)}</span>
+                <span class="git-badge gs-${f.status.kind}" data-tip="${escapeHtml(msg.tipGitStatus(f.status.code, f.status.kind))}">${escapeHtml(f.status.code)}</span>
               </div>
             </div>
           `;
@@ -1742,7 +1844,7 @@ function renderTreePane(): void {
                     ${fileIconHtml(m.name, ext, 'file')}
                     <span class="flat-name">${escapeHtml(m.name)}</span>
                     <span class="flat-dir">${escapeHtml(m.dir)}</span>
-                    ${m.gitStatus ? `<span class="git-badge gs-${m.gitStatus.kind}">${escapeHtml(m.gitStatus.code)}</span>` : ''}
+                    ${m.gitStatus ? `<span class="git-badge gs-${m.gitStatus.kind}" data-tip="${escapeHtml(msg.tipGitStatus(m.gitStatus.code, m.gitStatus.kind))}">${escapeHtml(m.gitStatus.code)}</span>` : ''}
                   </div>
                 </div>
               `;
@@ -1783,13 +1885,13 @@ function renderTreePane(): void {
         <div class="filter-input-box">
           ${ICONS.search}
           <input class="filter-input" id="global-search-input" type="text" value="${escapeHtml(state.searchQuery)}" placeholder="${escapeHtml(state.searchMode === 'files' ? msg.searchFilesPlaceholder : msg.searchContentPlaceholder)}" spellcheck="false" />
-          ${state.searchQuery ? `<button class="row-mini-btn" data-action="clear-search">${ICONS.close}</button>` : ''}
+          ${state.searchQuery ? `<button class="row-mini-btn" data-action="clear-search" data-tip="${escapeHtml(msg.tipClearSearch)}">${ICONS.close}</button>` : ''}
         </div>
         <div class="search-opts">
-          <button class="chip-toggle${state.searchMode === 'files' ? ' active' : ''}" data-search-mode="files">${escapeHtml(msg.searchModeFiles)}</button>
-          <button class="chip-toggle${state.searchMode === 'content' ? ' active' : ''}" data-search-mode="content">${escapeHtml(msg.searchModeContent)}</button>
-          <button class="chip-toggle${state.searchIncludeIgnored ? ' active' : ''}" data-search-toggle="ignored">${escapeHtml(msg.includeIgnored)}</button>
-          ${state.searchMode === 'content' ? `<button class="chip-toggle${state.searchCaseSensitive ? ' active' : ''}" data-search-toggle="case">${escapeHtml(msg.caseSensitive)}</button>` : ''}
+          <button class="chip-toggle${state.searchMode === 'files' ? ' active' : ''}" data-search-mode="files" data-tip="${escapeHtml(msg.tipSearchModeFiles)}">${escapeHtml(msg.searchModeFiles)}</button>
+          <button class="chip-toggle${state.searchMode === 'content' ? ' active' : ''}" data-search-mode="content" data-tip="${escapeHtml(msg.tipSearchModeContent)}">${escapeHtml(msg.searchModeContent)}</button>
+          <button class="chip-toggle${state.searchIncludeIgnored ? ' active' : ''}" data-search-toggle="ignored" data-tip="${escapeHtml(msg.tipIncludeIgnored)}">${escapeHtml(msg.includeIgnored)}</button>
+          ${state.searchMode === 'content' ? `<button class="chip-toggle${state.searchCaseSensitive ? ' active' : ''}" data-search-toggle="case" data-tip="${escapeHtml(msg.tipCaseSensitive)}">${escapeHtml(msg.caseSensitive)}</button>` : ''}
         </div>
       </div>
       <div class="tree-scroll">${resultsHtml}</div>
@@ -1837,13 +1939,13 @@ function renderTabsBar(): string {
       if (tab.dirty) cls.push('dirty');
       if (tab.file.ignored) cls.push('is-ignored');
       return `
-        <div class="${cls.join(' ')}" draggable="true" data-tab-abs="${escapeHtml(tab.absPath)}" data-tab-rel="${escapeHtml(tab.relPath)}" title="${escapeHtml(tab.relPath)}">
+        <div class="${cls.join(' ')}" draggable="true" data-tab-abs="${escapeHtml(tab.absPath)}" data-tab-rel="${escapeHtml(tab.relPath)}" data-tip="${escapeHtml(msg.tipTabItem(tab.relPath, tab.dirty))}">
           ${fileIconHtml(tab.name, tab.ext, 'file')}
           <span class="tab-name">${escapeHtml(tab.name)}</span>
           ${dirHint ? `<span class="tab-dir">${escapeHtml(dirHint)}</span>` : ''}
           <span class="tab-close-slot">
             <span class="tab-dirty-dot"></span>
-            <button class="tab-close" data-tab-close="${escapeHtml(tab.absPath)}" title="${escapeHtml(msg.closeTab)}">${ICONS.close}</button>
+            <button class="tab-close" data-tab-close="${escapeHtml(tab.absPath)}" data-tip="${escapeHtml(msg.tipCloseTab)}">${ICONS.close}</button>
           </span>
         </div>
       `;
@@ -1921,12 +2023,12 @@ function renderViewerPane(): void {
 
   const ignoreTitle = file.ignoreRule
     ? msg.ignoredRuleTooltip(file.ignoreRule.source, file.ignoreRule.line, file.ignoreRule.pattern)
-    : msg.ignoredBadge;
+    : msg.tipIgnoredEntry;
 
   const badgesHtml = [
-    file.ignored ? `<span class="pill pill-ignored" title="${escapeHtml(ignoreTitle)}">${escapeHtml(msg.ignoredBadge)}</span>` : '',
-    file.gitStatus ? `<span class="git-badge gs-${file.gitStatus.kind}">${escapeHtml(file.gitStatus.code)}</span>` : '',
-    file.readonly ? `<span class="pill pill-readonly">${escapeHtml(msg.readonlyBadge)}</span>` : '',
+    file.ignored ? `<span class="pill pill-ignored" data-tip="${escapeHtml(ignoreTitle)}">${escapeHtml(msg.ignoredBadge)}</span>` : '',
+    file.gitStatus ? `<span class="git-badge gs-${file.gitStatus.kind}" data-tip="${escapeHtml(msg.tipGitStatus(file.gitStatus.code, file.gitStatus.kind))}">${escapeHtml(file.gitStatus.code)}</span>` : '',
+    file.readonly ? `<span class="pill pill-readonly" data-tip="${escapeHtml(msg.tipReadonlyBadge)}">${escapeHtml(msg.readonlyBadge)}</span>` : '',
   ].join('');
 
   // Only render format-specific switches (Markdown Preview, CSV Table, SVG Source, Git Diff);
@@ -1934,24 +2036,24 @@ function renderViewerPane(): void {
   const segItems: string[] = [];
   if (isSvg) {
     segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode !== 'edit' ? ' active' : ''}" data-vact="svg-preview">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
-      `<button class="mode-seg-btn${state.viewerMode === 'edit' ? ' active' : ''}" data-vact="svg-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
+      `<button class="mode-seg-btn${state.viewerMode !== 'edit' ? ' active' : ''}" data-vact="svg-preview" data-tip="${escapeHtml(msg.tipSvgPreviewBtn)}">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
+      `<button class="mode-seg-btn${state.viewerMode === 'edit' ? ' active' : ''}" data-vact="svg-source" data-tip="${escapeHtml(msg.tipSourceBtn)}">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
     );
   } else {
     if (isMarkdown && file.fileKind === 'text') {
       segItems.push(
-        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
-        `<button class="mode-seg-btn${state.viewerMode === 'preview' ? ' active' : ''}" data-vact="toggle-md-preview">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source" data-tip="${escapeHtml(msg.tipSourceBtn)}">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'preview' ? ' active' : ''}" data-vact="toggle-md-preview" data-tip="${escapeHtml(msg.tipPreviewMdBtn)}">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
       );
     } else if (isCsv && file.fileKind === 'text') {
       segItems.push(
-        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
-        `<button class="mode-seg-btn${state.viewerMode === 'table' ? ' active' : ''}" data-vact="toggle-table-preview">${ICONS.table} ${escapeHtml(msg.tablePreviewBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source" data-tip="${escapeHtml(msg.tipSourceBtn)}">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'table' ? ' active' : ''}" data-vact="toggle-table-preview" data-tip="${escapeHtml(msg.tipTablePreviewBtn)}">${ICONS.table} ${escapeHtml(msg.tablePreviewBtn)}</button>`,
       );
     }
     if (state.git.isRepo && file.fileKind === 'text') {
       segItems.push(
-        `<button class="mode-seg-btn${state.viewerMode === 'diff' ? ' active' : ''}" data-vact="toggle-diff">${ICONS.diff} ${escapeHtml(msg.diffBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'diff' ? ' active' : ''}" data-vact="toggle-diff" data-tip="${escapeHtml(msg.tipDiffBtn)}">${ICONS.diff} ${escapeHtml(msg.diffBtn)}</button>`,
       );
     }
   }
@@ -1959,8 +2061,8 @@ function renderViewerPane(): void {
   const modeButtons: string[] = [];
   if (canEdit && state.dirty) {
     modeButtons.push(
-      `<button class="btn btn-primary btn-xs" data-vact="save" ${state.saving ? 'disabled' : ''}>${ICONS.save} ${escapeHtml(state.saving ? msg.savingBtn : msg.saveBtn)}</button>`,
-      `<button class="btn btn-xs" data-vact="revert">${ICONS.undo} ${escapeHtml(msg.revertBtn)}</button>`,
+      `<button class="btn btn-primary btn-xs" data-vact="save" data-tip="${escapeHtml(msg.tipSaveBtn)}" ${state.saving ? 'disabled' : ''}>${ICONS.save} ${escapeHtml(state.saving ? msg.savingBtn : msg.saveBtn)}</button>`,
+      `<button class="btn btn-xs" data-vact="revert" data-tip="${escapeHtml(msg.tipRevertBtn)}">${ICONS.undo} ${escapeHtml(msg.revertBtn)}</button>`,
     );
   }
   if (segItems.length > 0) {
@@ -1969,9 +2071,9 @@ function renderViewerPane(): void {
 
   const toolButtons = `
     ${modeButtons.length > 0 ? '<span class="toolbar-sep"></span>' : ''}
-    <button class="icon-btn" data-vact="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>
-    <button class="icon-btn" data-vact="copy-ref" title="${escapeHtml(msg.copyAtPath)}">${ICONS.atSign}</button>
-    ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" title="${escapeHtml(msg.openNativeTab)}">${ICONS.external}</button>` : ''}
+    <button class="icon-btn" data-vact="attach-chat" data-tip="${escapeHtml(msg.tipAttachToChat)}">${ICONS.chatAttach}</button>
+    <button class="icon-btn" data-vact="copy-ref" data-tip="${escapeHtml(msg.tipCopyAtPath)}">${ICONS.atSign}</button>
+    ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" data-tip="${escapeHtml(msg.tipOpenNative)}">${ICONS.external}</button>` : ''}
   `;
 
   let noticeHtml = '';
@@ -2010,9 +2112,9 @@ function renderViewerPane(): void {
       <div class="image-preview-wrap">
         <div class="image-controls">
           <div class="mode-seg">
-            <button class="mode-seg-btn${state.imageBackdrop === 'checker' ? ' active' : ''}" data-img-bg="checker">${escapeHtml(msg.imgBackdropChecker)}</button>
-            <button class="mode-seg-btn${state.imageBackdrop === 'light' ? ' active' : ''}" data-img-bg="light">${escapeHtml(msg.imgBackdropLight)}</button>
-            <button class="mode-seg-btn${state.imageBackdrop === 'dark' ? ' active' : ''}" data-img-bg="dark">${escapeHtml(msg.imgBackdropDark)}</button>
+            <button class="mode-seg-btn${state.imageBackdrop === 'checker' ? ' active' : ''}" data-img-bg="checker" data-tip="${escapeHtml(msg.tipImgBackdrop('checker'))}">${escapeHtml(msg.imgBackdropChecker)}</button>
+            <button class="mode-seg-btn${state.imageBackdrop === 'light' ? ' active' : ''}" data-img-bg="light" data-tip="${escapeHtml(msg.tipImgBackdrop('light'))}">${escapeHtml(msg.imgBackdropLight)}</button>
+            <button class="mode-seg-btn${state.imageBackdrop === 'dark' ? ' active' : ''}" data-img-bg="dark" data-tip="${escapeHtml(msg.tipImgBackdrop('dark'))}">${escapeHtml(msg.imgBackdropDark)}</button>
           </div>
           <span class="image-meta" id="img-dim-meta">${escapeHtml(file.mimeType || '')} · ${formatBytes(file.size)}</span>
         </div>
@@ -2049,25 +2151,25 @@ function renderViewerPane(): void {
 
   // Clickable parent path breadcrumbs; filename is draggable into Gemini chat.
   const crumbParts: string[] = [
-    `<button class="crumb-btn" data-crumb-dir="" title="${escapeHtml(state.root)}">${escapeHtml(rootName)}</button>`,
+    `<button class="crumb-btn" data-crumb-dir="" data-tip="${escapeHtml(msg.tipCrumbDir(state.root))}">${escapeHtml(rootName)}</button>`,
   ];
   let accDir = '';
   for (const seg of dirSegments) {
     accDir = accDir ? `${accDir}/${seg}` : seg;
     crumbParts.push(
-      `<span class="crumb-sep">/</span><button class="crumb-btn" data-crumb-dir="${escapeHtml(accDir)}" title="${escapeHtml(accDir)}">${escapeHtml(seg)}</button>`,
+      `<span class="crumb-sep">/</span><button class="crumb-btn" data-crumb-dir="${escapeHtml(accDir)}" data-tip="${escapeHtml(msg.tipCrumbDir(accDir))}">${escapeHtml(seg)}</button>`,
     );
   }
   crumbParts.push(
-    `<span class="crumb-sep">/</span><span class="crumb-file${file.ignored ? ' is-ignored' : ''}" draggable="true" data-drag-abs="${escapeHtml(file.absPath)}" data-drag-rel="${escapeHtml(file.relPath)}">${escapeHtml(file.name)}</span>`,
+    `<span class="crumb-sep">/</span><span class="crumb-file${file.ignored ? ' is-ignored' : ''}" draggable="true" data-drag-abs="${escapeHtml(file.absPath)}" data-drag-rel="${escapeHtml(file.relPath)}" data-tip="${escapeHtml(msg.tipCrumbFile(file.absPath))}">${escapeHtml(file.name)}</span>`,
   );
 
   elViewerPane.innerHTML = `
     ${tabsHtml}
     <div class="viewer-header">
       <div class="viewer-title-group">
-        <button class="icon-btn back-btn" data-vact="back-tree" title="${escapeHtml(msg.backToTree)}">${ICONS.back}</button>
-        <div class="breadcrumb" title="${escapeHtml(file.absPath)}">
+        <button class="icon-btn back-btn" data-vact="back-tree" data-tip="${escapeHtml(msg.tipBackToTree)}">${ICONS.back}</button>
+        <div class="breadcrumb">
           ${crumbParts.join('')}
         </div>
         ${badgesHtml}
@@ -2201,10 +2303,12 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
             const saveEl = document.createElement('button');
             saveEl.className = 'btn btn-primary btn-xs';
             saveEl.dataset.vact = 'save';
+            saveEl.dataset.tip = t().tipSaveBtn;
             saveEl.innerHTML = `${ICONS.save} ${escapeHtml(t().saveBtn)}`;
             const revEl = document.createElement('button');
             revEl.className = 'btn btn-xs';
             revEl.dataset.vact = 'revert';
+            revEl.dataset.tip = t().tipRevertBtn;
             revEl.innerHTML = `${ICONS.undo} ${escapeHtml(t().revertBtn)}`;
             toolbar.prepend(revEl);
             toolbar.prepend(saveEl);
@@ -2265,10 +2369,10 @@ function renderStatusbar(): void {
 
   const leftItems: string[] = [];
   if (rootListing) {
-    leftItems.push(`<span class="status-item">${escapeHtml(msg.statusItems(rootListing.totalCount))}</span>`);
+    leftItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusItems)}">${escapeHtml(msg.statusItems(rootListing.totalCount))}</span>`);
   }
   if (state.git.isRepo) {
-    leftItems.push(`<span class="status-item">gitignore: ${escapeHtml(ignoreLabel)}</span>`);
+    leftItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusIgnore)}">gitignore: ${escapeHtml(ignoreLabel)}</span>`);
   }
 
   const rightItems: string[] = [];
@@ -2276,23 +2380,23 @@ function renderStatusbar(): void {
     const langColor = getLanguageAccentColor(state.openFile.ext, state.openFile.name);
     const langName = state.openFile.fileKind === 'image' ? (state.openFile.mimeType || 'Image') : getLanguageDisplayName(state.openFile.ext, state.openFile.name);
     rightItems.push(
-      `<span class="status-item"><span class="lang-dot" style="background:${langColor}"></span>${escapeHtml(langName)}</span>`,
+      `<span class="status-item" data-tip="${escapeHtml(msg.tipStatusLang(langName))}"><span class="lang-dot" style="background:${langColor}"></span>${escapeHtml(langName)}</span>`,
     );
     if (state.viewerMode === 'edit' && isFileEditable(state.openFile)) {
-      rightItems.push(`<span class="status-item">${escapeHtml(msg.statusCursor(state.cursorLine, state.cursorCol))}</span>`);
+      rightItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusCursor)}">${escapeHtml(msg.statusCursor(state.cursorLine, state.cursorCol))}</span>`);
     }
     if (state.openFile.lineCount !== undefined) {
       const liveLines = isFileEditable(state.openFile) ? (state.editDraft ? state.editDraft.split('\n').length : 0) : state.openFile.lineCount;
-      rightItems.push(`<span class="status-item">${escapeHtml(msg.statusLines(liveLines))}</span>`);
+      rightItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusLines)}">${escapeHtml(msg.statusLines(liveLines))}</span>`);
     }
     if (state.openFile.eol) {
-      rightItems.push(`<span class="status-item">${state.openFile.eol}</span>`);
+      rightItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusEol(state.openFile.eol))}">${state.openFile.eol}</span>`);
     }
-    rightItems.push(`<span class="status-item">${formatBytes(state.openFile.size)}</span>`);
+    rightItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusSize)}">${formatBytes(state.openFile.size)}</span>`);
   }
   rightItems.push(
-    `<span class="status-item" style="cursor:pointer" data-status-act="font-dec" title="A-">A-</span>`,
-    `<span class="status-item" style="cursor:pointer" data-status-act="font-inc" title="A+">A+</span>`,
+    `<span class="status-item" style="cursor:pointer" data-status-act="font-dec" data-tip="${escapeHtml(msg.tipFontDec)}">A-</span>`,
+    `<span class="status-item" style="cursor:pointer" data-status-act="font-inc" data-tip="${escapeHtml(msg.tipFontInc)}">A+</span>`,
   );
 
   elStatusbar.innerHTML = `
@@ -2302,6 +2406,7 @@ function renderStatusbar(): void {
 }
 
 function renderOverlay(): void {
+  if (state.contextMenu || state.modal) hideTooltip();
   const msg = t();
   const parts: string[] = [];
 
@@ -2372,9 +2477,9 @@ function renderOverlay(): void {
         <div class="pop-section">
           <div class="pop-title">${escapeHtml(msg.gitSettingsTitle)}</div>
           <div class="seg-group">
-            <button class="seg-btn${p.ignoreMode === 'dim' ? ' active' : ''}" data-pref-ignore="dim">${escapeHtml(msg.ignoreModeDim)}</button>
-            <button class="seg-btn${p.ignoreMode === 'hide' ? ' active' : ''}" data-pref-ignore="hide">${escapeHtml(msg.ignoreModeHide)}</button>
-            <button class="seg-btn${p.ignoreMode === 'normal' ? ' active' : ''}" data-pref-ignore="normal">${escapeHtml(msg.ignoreModeNormal)}</button>
+            <button class="seg-btn${p.ignoreMode === 'dim' ? ' active' : ''}" data-pref-ignore="dim" data-tip="${escapeHtml(msg.tipIgnoreModeDim)}">${escapeHtml(msg.ignoreModeDim)}</button>
+            <button class="seg-btn${p.ignoreMode === 'hide' ? ' active' : ''}" data-pref-ignore="hide" data-tip="${escapeHtml(msg.tipIgnoreModeHide)}">${escapeHtml(msg.ignoreModeHide)}</button>
+            <button class="seg-btn${p.ignoreMode === 'normal' ? ' active' : ''}" data-pref-ignore="normal" data-tip="${escapeHtml(msg.tipIgnoreModeNormal)}">${escapeHtml(msg.ignoreModeNormal)}</button>
           </div>
           ${
             p.ignoreMode === 'dim'
@@ -2573,6 +2678,7 @@ function mountShell(): void {
       <div class="statusbar" id="statusbar"></div>
       <div id="overlay-layer"></div>
       <div class="toast-container" id="toast-layer"></div>
+      <div class="ft-tooltip" id="ft-tooltip" role="tooltip" aria-hidden="true"></div>
     </div>
   `;
 
@@ -2584,6 +2690,34 @@ function mountShell(): void {
   elStatusbar = document.getElementById('statusbar') as HTMLDivElement;
   elOverlay = document.getElementById('overlay-layer') as HTMLDivElement;
   elToasts = document.getElementById('toast-layer') as HTMLDivElement;
+  elTooltip = document.getElementById('ft-tooltip') as HTMLDivElement;
+
+  // Delegated delayed bilingual hover tooltip listeners
+  document.addEventListener('mouseover', (ev) => {
+    const el = ev.target instanceof Element ? ev.target : null;
+    const target = el?.closest<HTMLElement>('[data-tip]');
+    if (!target || !target.dataset.tip) {
+      hideTooltip();
+      return;
+    }
+    scheduleTooltip(target);
+  });
+  document.addEventListener('mouseout', (ev) => {
+    if (!tipTarget) return;
+    const rel = ev.relatedTarget instanceof Element ? ev.relatedTarget : null;
+    if (rel && tipTarget.contains(rel)) {
+      // If moving into a nested element that has its own [data-tip], switch immediately.
+      const nested = rel.closest<HTMLElement>('[data-tip]');
+      if (nested && nested !== tipTarget) {
+        scheduleTooltip(nested);
+      }
+      return;
+    }
+    hideTooltip();
+  });
+  document.addEventListener('scroll', hideTooltip, true);
+  window.addEventListener('resize', hideTooltip);
+  window.addEventListener('blur', hideTooltip);
 
   // Responsive width observer
   const ro = new ResizeObserver((entries) => {
@@ -3274,8 +3408,9 @@ function mountShell(): void {
     }
   });
 
-  // Dismiss popover / context menu / floating cite chip when clicking outside
+  // Dismiss popover / context menu / floating cite chip / tooltip when clicking outside
   document.addEventListener('mousedown', (ev) => {
+    hideTooltip();
     const target = ev.target as HTMLElement;
     if (elSelFloat && !target.closest('#sel-float-btn')) {
       hideSelectionFloat();
@@ -3305,6 +3440,7 @@ function mountShell(): void {
 
   // Global keyboard shortcuts
   window.addEventListener('keydown', (ev) => {
+    hideTooltip();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') {
       ev.preventDefault();
       hideSelectionFloat();
@@ -3342,9 +3478,8 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
   activeTransport = transport;
   mountShell();
   applyStyleVars();
-  renderAll();
 
-  await transport.connect({
+  const connectPromise = transport.connect({
     onLoading: () => {
       state.loadingRoot = true;
       renderTreePane();
@@ -3373,4 +3508,11 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
       if (state.contextMenu) renderOverlay();
     },
   });
+
+  // Skip an empty "Loading…" first paint when server-inlined SSR bootstrap already hydrated Frame 1.
+  if (!state.bootstrapped) {
+    renderAll();
+  }
+
+  await connectPromise;
 }

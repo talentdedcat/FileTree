@@ -38,6 +38,16 @@ import {
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
 
 const APP_URI = 'ui://filetree/app.html';
+const BOOT_PLACEHOLDER = '/*__FILETREE_BOOT__*/null';
+
+function serializeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 const PANE_META = {
   ui: { resourceUri: APP_URI },
@@ -252,6 +262,30 @@ export function createFileTreeServer(dataDir: string): McpServer {
             '</body></html>';
         }
       }
+
+      // Inject warm bootstrap JSON directly into app.html so the iframe renders the tree on Frame 1 (0 ms wait).
+      if (html.includes(BOOT_PLACEHOLDER)) {
+        let bootPayload: Record<string, unknown> | null = null;
+        if (warmBootstrap && Date.now() - warmBootstrap.at < WARM_STALE_TTL_MS) {
+          bootPayload = warmBootstrap.payload;
+          if (Date.now() - warmBootstrap.at >= WARM_FRESH_TTL_MS && !inFlightBootstrap) {
+            void computeBootstrap(undefined, false).catch(() => {});
+          }
+        } else {
+          try {
+            bootPayload = await Promise.race([
+              buildBootstrapPayload(undefined, false),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
+            ]);
+          } catch {
+            bootPayload = null;
+          }
+        }
+        if (bootPayload) {
+          html = html.replace(BOOT_PLACEHOLDER, () => serializeInlineJson(bootPayload));
+        }
+      }
+
       return {
         contents: [
           {

@@ -1,14 +1,13 @@
 /**
- * MCP App transport using @modelcontextprotocol/ext-apps with deduplicated
- * self-bootstrap fallback and one-shot sequential updateModelContext citations.
+ * MCP App transport using the lightweight SEP-1865 bridge with instant SSR
+ * pre-hydration support and one-shot sequential updateModelContext citations.
  */
 
 import {
-  App,
   applyDocumentTheme,
   applyHostStyleVariables,
-} from '@modelcontextprotocol/ext-apps';
-import { z } from 'zod/v4';
+  McpAppBridge,
+} from './mcp_bridge.js';
 import {
   pathToFileUri,
   type ChatAttachPayload,
@@ -33,8 +32,6 @@ const ACTION_TO_TOOL: Record<string, string> = {
   save_prefs: 'app_save_prefs',
 };
 
-const TOGGLE_AUX_RESULT_SCHEMA = z.object({ isError: z.boolean().optional() }).passthrough();
-
 function applyTheme(theme: string | undefined): void {
   if (theme === 'dark' || theme === 'light') {
     applyDocumentTheme(theme);
@@ -43,7 +40,7 @@ function applyTheme(theme: string | undefined): void {
 }
 
 export function createMcpTransport(): FileTreeTransport {
-  const app = new App({ name: 'FileTree', version: '1.2.0' }, {});
+  const app = new McpAppBridge({ name: 'FileTree', version: '1.2.0' });
   let canUpdateContext = false;
   let canSendMessage = false;
   let receivedBootstrap = false;
@@ -96,7 +93,7 @@ export function createMcpTransport(): FileTreeTransport {
       type: 'text' as const,
       text: item.body,
       _meta: { 'com.google.antigravity/ui': { label: item.label } },
-    })) as unknown as Array<{ type: 'text'; text: string }>;
+    }));
     await app.updateModelContext({ content });
   }
 
@@ -130,13 +127,10 @@ export function createMcpTransport(): FileTreeTransport {
 
     async openNativeFile(absPath: string): Promise<boolean> {
       try {
-        const res = await app.request(
-          {
-            method: 'com.google.antigravity/toggle-aux-pane',
-            params: { tabType: 'fileView', uri: pathToFileUri(absPath) },
-          },
-          TOGGLE_AUX_RESULT_SCHEMA,
-        );
+        const res = await app.request<{ isError?: boolean }>('com.google.antigravity/toggle-aux-pane', {
+          tabType: 'fileView',
+          uri: pathToFileUri(absPath),
+        });
         return !res?.isError;
       } catch {
         return false;
@@ -203,6 +197,14 @@ export function createMcpTransport(): FileTreeTransport {
     async connect(handlers: TransportHandlers): Promise<void> {
       attachedChangeCb = handlers.onAttachedChange;
 
+      // Consume server-inlined warm bootstrap payload immediately on Frame 1 (0 ms wait).
+      const preboot = (window as unknown as { __FILETREE_BOOT__?: Record<string, unknown> | null }).__FILETREE_BOOT__;
+      if (preboot && (preboot.kind === 'bootstrap' || preboot.kind === 'root_state')) {
+        receivedBootstrap = true;
+        (window as unknown as { __FILETREE_BOOT__?: null }).__FILETREE_BOOT__ = null;
+        handlers.onBootstrap(preboot);
+      }
+
       app.ontoolinput = () => {
         receivedToolInput = true;
         if (!receivedBootstrap) handlers.onLoading();
@@ -236,9 +238,7 @@ export function createMcpTransport(): FileTreeTransport {
       canSendMessage = Boolean(caps?.message);
       handlers.onCapabilitiesChange();
 
-      // Avoid firing a redundant app_bootstrap RPC over Remote SSH when the host is already
-      // delivering open_file_explorer (ontoolinput arrived). Only self-bootstrap if the host
-      // did not deliver ontoolresult within a brief grace window.
+      // Only self-bootstrap via RPC if neither SSR preboot nor ontoolresult populated the tree.
       const triggerFallbackBootstrap = async () => {
         if (receivedBootstrap) return;
         try {
@@ -260,9 +260,9 @@ export function createMcpTransport(): FileTreeTransport {
           if (!receivedToolInput) {
             void triggerFallbackBootstrap();
           } else {
-            setTimeout(() => void triggerFallbackBootstrap(), 750);
+            setTimeout(() => void triggerFallbackBootstrap(), 600);
           }
-        }, 90);
+        }, 80);
       }
     },
   };

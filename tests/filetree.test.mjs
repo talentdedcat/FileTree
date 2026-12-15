@@ -114,19 +114,35 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(uiRes, 'UI resource must be registered');
   assert.equal(uiRes.mimeType, 'text/html;profile=mcp-app');
 
+  const diskHtml = fs.readFileSync(path.join(PLUGIN_ROOT, 'ui', 'dist', 'app.html'), 'utf8');
+  assert.ok(diskHtml.includes('window.__FILETREE_BOOT__=/*__FILETREE_BOOT__*/null;'), 'disk app.html must keep clean SSR placeholder');
+  assert.ok(
+    Buffer.byteLength(diskHtml, 'utf8') < 250 * 1024,
+    `UI HTML on disk should stay ultra-light (<250 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+  );
+
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
   const html = resContent.contents[0]?.text ?? '';
   assert.ok(html.includes('<!doctype html>') && html.includes('.is-ignored'), 'UI HTML bundle must be populated');
   assert.ok(html.includes('.sel-float-btn') && html.includes('.just-cited'), 'UI HTML must include floating cite chip and transient flash styles');
+  assert.ok(html.includes('.ft-tooltip') && html.includes('data-tip'), 'UI HTML must include delayed bilingual tooltip support');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 550 * 1024, `UI HTML should stay compact (<550 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
+  assert.ok(Buffer.byteLength(html, 'utf8') < 300 * 1024, `Served UI HTML (with SSR boot) should stay compact (<300 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
   const boot = bootRes.structuredContent;
   assert.equal(boot.kind, 'bootstrap');
   assert.equal(boot.listing.git.isRepo, true);
+
+  // Verify warm SSR pre-hydration injects bootstrap JSON directly into ui://filetree/app.html
+  const warmHtmlRes = await client.readResource({ uri: 'ui://filetree/app.html' });
+  const warmHtml = warmHtmlRes.contents[0]?.text ?? '';
+  assert.ok(
+    warmHtml.includes('window.__FILETREE_BOOT__={"kind":"bootstrap"'),
+    'warm resources/read must inline SSR bootstrap JSON for Frame-1 paint',
+  );
 
   const byName = new Map(boot.listing.entries.map((e) => [e.name, e]));
   assert.equal(byName.get('debug.log')?.ignored, true, '*.log should be ignored');
@@ -377,8 +393,15 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     format: 'esm',
     write: false,
   });
+  const i18nBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'i18n.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
   const hl = await import('data:text/javascript;base64,' + Buffer.from(hlBundle.outputFiles[0].text).toString('base64'));
   const ic = await import('data:text/javascript;base64,' + Buffer.from(icBundle.outputFiles[0].text).toString('base64'));
+  const i18n = await import('data:text/javascript;base64,' + Buffer.from(i18nBundle.outputFiles[0].text).toString('base64'));
 
   // Python multi-line docstring, # comments, string containing #, function & constant tokens
   const pyLines = hl.highlightLines(
@@ -441,4 +464,15 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     assert.ok(closedHtml.includes(`fs-${style}`) && closedHtml.includes('fd-util'));
     assert.ok(openHtml.includes(`fs-${style}`) && closedHtml !== openHtml, `${style} closed/open SVGs must differ`);
   }
+
+  // Bilingual delayed tooltips (zh & en) + symlink tooltip attribute
+  const zh = i18n.getMessages('zh');
+  const en = i18n.getMessages('en');
+  assert.ok(zh.tipGitStatus('M', 'modified').includes('已修改'));
+  assert.ok(en.tipGitStatus('M', 'modified').includes('Modified'));
+  assert.ok(zh.tipGitDirStatus('untracked').includes('未跟踪'));
+  assert.ok(en.tipGitDirStatus('untracked').includes('untracked'));
+  assert.ok(zh.tipAttachToChat.includes('对话') && en.tipAttachToChat.includes('chat'));
+  const symIcon = ic.fileIconHtml('latest', '', 'symlink', false, 'file', 'material', zh.tipSymlink('/tmp/a'));
+  assert.ok(symIcon.includes('sym-dot') && symIcon.includes('data-tip="符号链接'));
 });

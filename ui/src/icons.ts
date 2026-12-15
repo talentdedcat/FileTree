@@ -481,6 +481,14 @@ export function renderFolderPreviewSvg(folderStyle: FolderStyle): string {
   return renderFolderSvg('src', false, folderStyle);
 }
 
+function escapeTipAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function fileIconHtml(
   name: string,
   ext: string,
@@ -488,9 +496,11 @@ export function fileIconHtml(
   expanded = false,
   linkTargetKind?: string,
   folderStyle: FolderStyle = 'material',
+  symTip?: string,
 ): string {
+  const symAttr = symTip ? ` data-tip="${escapeTipAttr(symTip)}"` : '';
   if (kind === 'dir' || linkTargetKind === 'dir') {
-    const sym = kind === 'symlink' ? '<span class="sym-dot">↗</span>' : '';
+    const sym = kind === 'symlink' ? `<span class="sym-dot"${symAttr}>↗</span>` : '';
     return `<span class="row-icon icon-wrap">${renderFolderSvg(name, expanded, folderStyle)}${sym}</span>`;
   }
 
@@ -516,6 +526,6 @@ export function fileIconHtml(
   }
 
   const iconSvg = FILE_SVGS[key ?? 'file'];
-  const sym = kind === 'symlink' ? '<span class="sym-dot">↗</span>' : '';
+  const sym = kind === 'symlink' ? `<span class="sym-dot"${symAttr}>↗</span>` : '';
   return `<span class="row-icon">${iconSvg}${sym}</span>`;
 }

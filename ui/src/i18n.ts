@@ -146,6 +146,64 @@ export interface Messages {
   searchPromptHint: string;
   searching: string;
   searchCount: (n: number, truncated: boolean) => string;
+  // Bilingual hover tooltips for every icon, badge, and indicator
+  tipSwitchWorkspace: string;
+  tipPathInput: string;
+  tipParentDir: string;
+  tipGitPill: (branch: string, changedCount: number, repoRoot: string) => string;
+  tipSettings: string;
+  tipTabFiles: string;
+  tipTabChanges: (count: number) => string;
+  tipTabSearch: string;
+  tipNewFile: string;
+  tipNewFolder: string;
+  tipRowNewFile: string;
+  tipCollapseAll: string;
+  tipRefresh: string;
+  tipClearFilter: string;
+  tipClearSearch: string;
+  tipSearchModeFiles: string;
+  tipSearchModeContent: string;
+  tipIncludeIgnored: string;
+  tipCaseSensitive: string;
+  tipChevExpand: string;
+  tipChevCollapse: string;
+  tipSymlink: (target?: string) => string;
+  tipIgnoredEntry: string;
+  tipReadonlyBadge: string;
+  tipGitStatus: (code: string, kind: string) => string;
+  tipGitDirStatus: (kind: string) => string;
+  tipFileSize: (sizeText: string) => string;
+  tipAttachToChat: string;
+  tipRename: string;
+  tipDelete: string;
+  tipBackToTree: string;
+  tipCrumbDir: (dir: string) => string;
+  tipCrumbFile: (absPath: string) => string;
+  tipTabItem: (relPath: string, dirty: boolean) => string;
+  tipCloseTab: string;
+  tipSaveBtn: string;
+  tipRevertBtn: string;
+  tipSourceBtn: string;
+  tipPreviewMdBtn: string;
+  tipSvgPreviewBtn: string;
+  tipTablePreviewBtn: string;
+  tipDiffBtn: string;
+  tipCopyAtPath: string;
+  tipOpenNative: string;
+  tipImgBackdrop: (mode: 'checker' | 'light' | 'dark') => string;
+  tipStatusItems: string;
+  tipStatusIgnore: string;
+  tipStatusLang: (langName: string) => string;
+  tipStatusCursor: string;
+  tipStatusLines: string;
+  tipStatusEol: (eol: string) => string;
+  tipStatusSize: string;
+  tipFontDec: string;
+  tipFontInc: string;
+  tipIgnoreModeDim: string;
+  tipIgnoreModeHide: string;
+  tipIgnoreModeNormal: string;
 }
 
 const ZH: Messages = {
@@ -293,6 +351,102 @@ const ZH: Messages = {
   searchPromptHint: '输入关键字搜索工作区文件或文本内容',
   searching: '搜索中…',
   searchCount: (n, truncated) => (truncated ? `前 ${n} 条结果（已截断）` : `${n} 条结果`),
+  tipSwitchWorkspace: '切换当前打开的工作区目录',
+  tipPathInput: '输入目录路径后按 Enter 快速跳转',
+  tipParentDir: '跳转到上一级目录',
+  tipGitPill: (branch, changedCount, repoRoot) =>
+    changedCount > 0
+      ? `Git 分支 ${branch} · ${changedCount} 处变更，点击查看变更列表\n${repoRoot}`
+      : `Git 分支 ${branch} · 工作区干净，点击查看变更列表\n${repoRoot}`,
+  tipSettings: '打开外观主题、文件夹风格、Git Ignore 与语言设置',
+  tipTabFiles: '浏览工作区文件与目录树',
+  tipTabChanges: (count) => (count > 0 ? `查看当前 Git 变更文件列表（共 ${count} 项）` : '查看当前 Git 变更文件列表'),
+  tipTabSearch: '全局搜索文件名或文本内容 (Ctrl/⌘+P)',
+  tipNewFile: '在当前选中目录下新建文件',
+  tipNewFolder: '在当前选中目录下新建文件夹',
+  tipRowNewFile: '在此文件夹内新建文件',
+  tipCollapseAll: '折叠所有已展开的文件夹',
+  tipRefresh: '刷新文件树与 Git 状态',
+  tipClearFilter: '清空树过滤关键字',
+  tipClearSearch: '清空搜索关键字',
+  tipSearchModeFiles: '按文件名模糊匹配搜索',
+  tipSearchModeContent: '全文检索文件内容并定位行号',
+  tipIncludeIgnored: '在搜索结果中包含 .gitignore 忽略的文件',
+  tipCaseSensitive: '内容搜索时严格区分大小写',
+  tipChevExpand: '展开文件夹',
+  tipChevCollapse: '折叠文件夹',
+  tipSymlink: (target) => (target ? `符号链接 → ${target}` : '符号链接'),
+  tipIgnoredEntry: '匹配 .gitignore 规则的忽略项',
+  tipReadonlyBadge: '只读文件（当前无写入权限）',
+  tipGitStatus: (code, kind) => {
+    const byCode: Record<string, string> = {
+      M: 'Git 状态 M：工作区已修改',
+      MM: 'Git 状态 MM：已暂存且工作区有新修改',
+      AM: 'Git 状态 AM：已暂存新增且工作区有新修改',
+      A: 'Git 状态 A：已暂存新增文件',
+      D: 'Git 状态 D：已删除',
+      R: 'Git 状态 R：已重命名',
+      C: 'Git 状态 C：已复制',
+      '?': 'Git 状态 ?：未跟踪的新文件',
+      U: 'Git 状态 U：合并冲突',
+    };
+    if (byCode[code]) return byCode[code];
+    const byKind: Record<string, string> = {
+      modified: '已修改',
+      added: '已暂存新增',
+      deleted: '已删除',
+      renamed: '已重命名',
+      copied: '已复制',
+      untracked: '未跟踪的新文件',
+      conflict: '合并冲突',
+    };
+    return `Git 状态 ${code}：${byKind[kind] || kind}`;
+  },
+  tipGitDirStatus: (kind) => {
+    const map: Record<string, string> = {
+      conflict: '此目录下包含 Git 合并冲突文件',
+      modified: '此目录下包含已修改的文件',
+      added: '此目录下包含已暂存新增的文件',
+      untracked: '此目录下包含未跟踪的新文件',
+      deleted: '此目录下包含已删除的文件',
+      renamed: '此目录下包含已重命名的文件',
+      copied: '此目录下包含已复制的文件',
+    };
+    return map[kind] || '此目录下包含 Git 变更文件';
+  },
+  tipFileSize: (sizeText) => `文件大小：${sizeText}`,
+  tipAttachToChat: '引用到对话上下文（添加到输入框上方）',
+  tipRename: '重命名 (F2)',
+  tipDelete: '删除 (Del)',
+  tipBackToTree: '返回文件树并定位到所在目录',
+  tipCrumbDir: (dir) => `定位到目录：${dir}`,
+  tipCrumbFile: (absPath) => `${absPath}\n可拖拽此文件名直接拖入对话引用`,
+  tipTabItem: (relPath, dirty) =>
+    dirty ? `${relPath}\n有未保存修改 (Ctrl/⌘+S 保存 · 中键关闭)` : `${relPath}\n中键关闭 · 右键打开标签菜单`,
+  tipCloseTab: '关闭标签页',
+  tipSaveBtn: '保存更改到磁盘 (Ctrl/⌘+S)',
+  tipRevertBtn: '撤销未保存的修改，恢复磁盘版本',
+  tipSourceBtn: '切换到源码编辑视图',
+  tipPreviewMdBtn: '切换 Markdown 富文本预览',
+  tipSvgPreviewBtn: '切换到 SVG 图像渲染预览',
+  tipTablePreviewBtn: '切换 CSV / TSV 表格视图',
+  tipDiffBtn: '查看当前文件的 Git Diff 变更差异',
+  tipCopyAtPath: '复制 @相对路径（含选中代码）到剪贴板',
+  tipOpenNative: '在 Antigravity 原生文件标签页中打开',
+  tipImgBackdrop: (mode) =>
+    mode === 'checker' ? '使用透明棋盘格背景预览图片' : mode === 'light' ? '使用浅色背景预览图片' : '使用深色背景预览图片',
+  tipStatusItems: '当前根目录中的文件与文件夹总数',
+  tipStatusIgnore: '当前 .gitignore 忽略项显示样式（可在右上角设置调整）',
+  tipStatusLang: (langName) => `当前识别的语言 / 文件类型：${langName}`,
+  tipStatusCursor: '当前编辑器光标所在行号与列号',
+  tipStatusLines: '当前文件总行数',
+  tipStatusEol: (eol) => `文件行尾换行符格式：${eol}`,
+  tipStatusSize: '当前文件大小',
+  tipFontDec: '减小编辑器字号',
+  tipFontInc: '增大编辑器字号',
+  tipIgnoreModeDim: '保留忽略项并以半透明虚化方式弱化显示',
+  tipIgnoreModeHide: '在目录树中完全隐藏 .gitignore 忽略项',
+  tipIgnoreModeNormal: '按普通文件正常显示并标注 ignored 徽章',
 };
 
 const EN: Messages = {
@@ -440,6 +594,102 @@ const EN: Messages = {
   searchPromptHint: 'Type to search files or content across workspace',
   searching: 'Searching…',
   searchCount: (n, truncated) => (truncated ? `First ${n} matches (truncated)` : `${n} matches`),
+  tipSwitchWorkspace: 'Switch active workspace root directory',
+  tipPathInput: 'Enter a directory path and press Enter to jump',
+  tipParentDir: 'Navigate to parent directory',
+  tipGitPill: (branch, changedCount, repoRoot) =>
+    changedCount > 0
+      ? `Git branch ${branch} · ${changedCount} changed — click to view changes\n${repoRoot}`
+      : `Git branch ${branch} · working tree clean — click to view changes\n${repoRoot}`,
+  tipSettings: 'Open themes, folder icon styles, Git ignore & language settings',
+  tipTabFiles: 'Browse workspace file tree',
+  tipTabChanges: (count) => (count > 0 ? `View Git changed files (${count} total)` : 'View Git changed files'),
+  tipTabSearch: 'Search filenames or file content across workspace (Ctrl/⌘+P)',
+  tipNewFile: 'Create a new file in the selected folder',
+  tipNewFolder: 'Create a new folder in the selected folder',
+  tipRowNewFile: 'Create a new file inside this folder',
+  tipCollapseAll: 'Collapse all expanded folders',
+  tipRefresh: 'Refresh file tree and Git status',
+  tipClearFilter: 'Clear tree filter',
+  tipClearSearch: 'Clear search query',
+  tipSearchModeFiles: 'Fuzzy search by filename',
+  tipSearchModeContent: 'Search text inside files with line navigation',
+  tipIncludeIgnored: 'Include .gitignore-ignored files in search results',
+  tipCaseSensitive: 'Match exact letter case in content search',
+  tipChevExpand: 'Expand folder',
+  tipChevCollapse: 'Collapse folder',
+  tipSymlink: (target) => (target ? `Symbolic link → ${target}` : 'Symbolic link'),
+  tipIgnoredEntry: 'Ignored by .gitignore rules',
+  tipReadonlyBadge: 'Read-only file (no write permission)',
+  tipGitStatus: (code, kind) => {
+    const byCode: Record<string, string> = {
+      M: 'Git M: Modified in working tree',
+      MM: 'Git MM: Staged with additional unstaged edits',
+      AM: 'Git AM: Staged new file with unstaged edits',
+      A: 'Git A: Added to staging area',
+      D: 'Git D: Deleted',
+      R: 'Git R: Renamed',
+      C: 'Git C: Copied',
+      '?': 'Git ?: Untracked new file',
+      U: 'Git U: Merge conflict',
+    };
+    if (byCode[code]) return byCode[code];
+    const byKind: Record<string, string> = {
+      modified: 'Modified',
+      added: 'Added',
+      deleted: 'Deleted',
+      renamed: 'Renamed',
+      copied: 'Copied',
+      untracked: 'Untracked file',
+      conflict: 'Merge conflict',
+    };
+    return `Git ${code}: ${byKind[kind] || kind}`;
+  },
+  tipGitDirStatus: (kind) => {
+    const map: Record<string, string> = {
+      conflict: 'Folder contains Git merge conflicts',
+      modified: 'Folder contains modified files',
+      added: 'Folder contains staged new files',
+      untracked: 'Folder contains untracked files',
+      deleted: 'Folder contains deleted files',
+      renamed: 'Folder contains renamed files',
+      copied: 'Folder contains copied files',
+    };
+    return map[kind] || 'Folder contains Git changes';
+  },
+  tipFileSize: (sizeText) => `File size: ${sizeText}`,
+  tipAttachToChat: 'Cite in chat context (adds pill above composer)',
+  tipRename: 'Rename (F2)',
+  tipDelete: 'Delete (Del)',
+  tipBackToTree: 'Back to file tree at parent folder',
+  tipCrumbDir: (dir) => `Reveal folder in tree: ${dir}`,
+  tipCrumbFile: (absPath) => `${absPath}\nDrag filename directly into chat to cite`,
+  tipTabItem: (relPath, dirty) =>
+    dirty ? `${relPath}\nUnsaved edits (Ctrl/⌘+S to save · middle-click to close)` : `${relPath}\nMiddle-click to close · right-click for menu`,
+  tipCloseTab: 'Close tab',
+  tipSaveBtn: 'Save changes to disk (Ctrl/⌘+S)',
+  tipRevertBtn: 'Discard unsaved edits and restore disk version',
+  tipSourceBtn: 'Switch to source code editor',
+  tipPreviewMdBtn: 'Toggle rendered Markdown preview',
+  tipSvgPreviewBtn: 'Switch to rendered SVG preview',
+  tipTablePreviewBtn: 'Toggle CSV / TSV table preview',
+  tipDiffBtn: 'View Git diff for this file',
+  tipCopyAtPath: 'Copy @relative path (with selection) to clipboard',
+  tipOpenNative: 'Open in Antigravity native file tab',
+  tipImgBackdrop: (mode) =>
+    mode === 'checker' ? 'Preview image on transparency checkerboard' : mode === 'light' ? 'Preview image on light backdrop' : 'Preview image on dark backdrop',
+  tipStatusItems: 'Total entries in current root directory',
+  tipStatusIgnore: 'Active .gitignore display style (configurable in Settings)',
+  tipStatusLang: (langName) => `Detected language / file type: ${langName}`,
+  tipStatusCursor: 'Current editor cursor line and column',
+  tipStatusLines: 'Total line count',
+  tipStatusEol: (eol) => `Line ending format: ${eol}`,
+  tipStatusSize: 'Current file size',
+  tipFontDec: 'Decrease editor font size',
+  tipFontInc: 'Increase editor font size',
+  tipIgnoreModeDim: 'Keep ignored entries dimmed in the tree',
+  tipIgnoreModeHide: 'Hide .gitignore-ignored entries from the tree',
+  tipIgnoreModeNormal: 'Show ignored entries normally with an ignored pill',
 };
 
 export function getMessages(lang: Lang): Messages {
