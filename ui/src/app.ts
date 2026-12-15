@@ -1168,6 +1168,8 @@ function downloadEntryDirect(
       if (res.cancelled) return;
       if (res.via === 'host' || res.via === 'picker') {
         showToast(t().toastDownloadedPicker(res.filename), 'ok');
+      } else if (res.via === 'open_link') {
+        showToast(t().toastDownloadOpenLink(res.filename, res.port ?? 18765), 'ok', 4200);
       } else if (res.via === 'sandbox_blocked') {
         void writeClipboardSilent(absPath);
         showToast(t().toastDownloadSandboxBlocked(absPath), 'info', 5200);

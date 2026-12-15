@@ -74,10 +74,13 @@ search, and full file management.
     to path, duplicate, copy `@relPath` or absolute path, safe delete
     (recursive confirmation showing child count), and `Ctrl/Cmd+P` fuzzy
     filename (`git ls-files`) + text content (`git grep -z`) search.
-  - **Direct remote-to-local download** (single files or auto-zipped `.zip`
-    folders): streams straight from local or remote SSH workspaces to your
-    local machine—invoking the native OS Save As picker directly when allowed,
-    or seamlessly falling back to local client download with zero extra modals.
+  - **Direct local Save-As download** (single files or auto-zipped `.zip`
+    folders): uses a loopback-only (`127.0.0.1:18765`) single-use random-token
+    Save-As link opened via Antigravity's `app.openLink()` so your local
+    browser can invoke the native OS folder picker (`showSaveFilePicker`)
+    outside the sandboxed iframe. On **Remote SSH**, add one line
+    `LocalForward 18765 127.0.0.1:18765` to your local `~/.ssh/config` host
+    entry (customizable via `FILETREE_DOWNLOAD_PORT`).
   - **Zero-command sequential chat context pills**: clicking the citation
     button on files/folders or right-clicking selected code inside the editor
     (`Cite selected lines`) appends each path/line-range directly into the

@@ -84,6 +84,7 @@ export interface Messages {
   copySelectionText: string;
   clearCitedContext: (count: number) => string;
   toastClearedContext: string;
+  toastDownloadOpenLink: (name: string, port: number) => string;
   toastDownloadSandboxBlocked: (absPath: string) => string;
   closeTab: string;
   closeOtherTabs: string;
@@ -228,6 +229,8 @@ const ZH: Messages = {
   copySelectionText: '复制选中内容',
   clearCitedContext: (count) => `清空已引用上下文 (${count})`,
   toastClearedContext: '已清空对话引用上下文',
+  toastDownloadOpenLink: (name, port) =>
+    `已在本机浏览器打开 ${name} 的保存窗口（远程 SSH 需一次配置 LocalForward ${port} 127.0.0.1:${port}）`,
   toastDownloadSandboxBlocked: (absPath) =>
     `Antigravity 沙箱拦截了本机保存弹窗，已复制远程路径（可在本机终端 scp 拉取：${absPath}）`,
   closeTab: '关闭',
@@ -376,6 +379,8 @@ const EN: Messages = {
   copySelectionText: 'Copy selection',
   clearCitedContext: (count) => `Clear cited context (${count})`,
   toastClearedContext: 'Cleared cited chat context',
+  toastDownloadOpenLink: (name, port) =>
+    `Opened ${name} save picker in your browser (Remote SSH: add LocalForward ${port} 127.0.0.1:${port})`,
   toastDownloadSandboxBlocked: (absPath) =>
     `Antigravity sandbox blocked local save dialog — copied remote path for scp: ${absPath}`,
   closeTab: 'Close',

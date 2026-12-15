@@ -38,6 +38,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
   download_entry: 'app_download_entry',
+  prepare_download_link: 'app_prepare_download_link',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -68,6 +69,7 @@ export function createMcpTransport(): FileTreeTransport {
   let canUpdateContext = false;
   let canSendMessage = false;
   let canHostDownload = false;
+  let canOpenLinks = false;
   let hostDownloadUnsupported = false;
   let receivedBootstrap = false;
 
@@ -221,10 +223,64 @@ export function createMcpTransport(): FileTreeTransport {
       const fallbackName =
         opts?.filename || relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
 
-      // When host ui/download-file is already known unavailable, invoke showSaveFilePicker
-      // synchronously inside the click gesture before any async tool call.
+      // 1. Prefer host-native ui/download-file when the host advertises it.
+      if (canHostDownload && !hostDownloadUnsupported) {
+        if (opts?.inlineContent !== undefined && opts.filename) {
+          const mimeType = opts.mimeType || 'text/plain; charset=utf-8';
+          const hostOutcome = await tryHostDownload({
+            uri: `file:///${encodeURIComponent(opts.filename)}`,
+            mimeType,
+            text: opts.inlineContent,
+          });
+          if (hostOutcome === 'ok') return { filename: opts.filename, isArchive: false, via: 'host' };
+          if (hostOutcome === 'cancelled') return { filename: opts.filename, isArchive: false, via: 'host', cancelled: true };
+        } else {
+          const res = await callTool<{ filename: string; mimeType: string; base64: string; isArchive: boolean }>(
+            'download_entry',
+            { root, relPath },
+          );
+          const finalName = opts?.filename || res.filename;
+          const hostOutcome = await tryHostDownload({
+            uri: `file:///${encodeURIComponent(finalName)}`,
+            mimeType: res.mimeType,
+            blob: res.base64,
+          });
+          if (hostOutcome === 'ok') return { filename: finalName, isArchive: res.isArchive, via: 'host' };
+          if (hostOutcome === 'cancelled') return { filename: finalName, isArchive: res.isArchive, via: 'host', cancelled: true };
+        }
+      }
+
+      // 2. Open a single-use loopback browser Save-As page outside Antigravity's sandboxed iframe
+      //    via sanctioned app.openLink() — enables native OS folder picker (window.showSaveFilePicker).
+      if (canOpenLinks) {
+        try {
+          const staged = await callTool<{ url: string; port: number; filename: string; isArchive: boolean }>(
+            'prepare_download_link',
+            {
+              root,
+              relPath,
+              filename: opts?.filename,
+              inlineContent: opts?.inlineContent,
+              mimeType: opts?.mimeType,
+            },
+          );
+          const openRes = await app.openLink({ url: staged.url });
+          if (!openRes?.isError) {
+            return {
+              filename: staged.filename,
+              isArchive: staged.isArchive,
+              via: 'open_link',
+              port: staged.port,
+            };
+          }
+        } catch {
+          // Fall through to direct browser download attempt.
+        }
+      }
+
+      // 3. Direct client fallback (works when top-level or when host allows picker / downloads).
       let pickerHandle: Awaited<ReturnType<typeof tryOpenNativeSavePicker>> = null;
-      if (hostDownloadUnsupported && opts?.preferSavePicker !== false) {
+      if (opts?.preferSavePicker !== false) {
         pickerHandle = await tryOpenNativeSavePicker(fallbackName);
         if (pickerHandle === 'cancelled') {
           return { filename: fallbackName, isArchive: fallbackName.endsWith('.zip'), via: 'picker', cancelled: true };
@@ -232,22 +288,7 @@ export function createMcpTransport(): FileTreeTransport {
       }
 
       if (opts?.inlineContent !== undefined && opts.filename) {
-        const mimeType = opts.mimeType || 'text/plain; charset=utf-8';
-        const hostOutcome = await tryHostDownload({
-          uri: `file:///${encodeURIComponent(opts.filename)}`,
-          mimeType,
-          text: opts.inlineContent,
-        });
-        if (hostOutcome === 'ok') return { filename: opts.filename, isArchive: false, via: 'host' };
-        if (hostOutcome === 'cancelled') return { filename: opts.filename, isArchive: false, via: 'host', cancelled: true };
-
-        if (!pickerHandle && opts?.preferSavePicker !== false) {
-          pickerHandle = await tryOpenNativeSavePicker(opts.filename);
-          if (pickerHandle === 'cancelled') {
-            return { filename: opts.filename, isArchive: false, via: 'picker', cancelled: true };
-          }
-        }
-        const blob = new Blob([opts.inlineContent], { type: mimeType });
+        const blob = new Blob([opts.inlineContent], { type: opts.mimeType || 'text/plain; charset=utf-8' });
         if (pickerHandle) {
           await writeBlobToHandle(pickerHandle, blob);
           return { filename: pickerHandle.name || opts.filename, isArchive: false, via: 'picker' };
@@ -260,29 +301,11 @@ export function createMcpTransport(): FileTreeTransport {
         };
       }
 
-      const res = await callTool<{
-        filename: string;
-        mimeType: string;
-        base64: string;
-        isArchive: boolean;
-      }>('download_entry', { root, relPath });
+      const res = await callTool<{ filename: string; mimeType: string; base64: string; isArchive: boolean }>(
+        'download_entry',
+        { root, relPath },
+      );
       const finalName = opts?.filename || res.filename;
-
-      const hostOutcome = await tryHostDownload({
-        uri: `file:///${encodeURIComponent(finalName)}`,
-        mimeType: res.mimeType,
-        blob: res.base64,
-      });
-      if (hostOutcome === 'ok') return { filename: finalName, isArchive: res.isArchive, via: 'host' };
-      if (hostOutcome === 'cancelled') return { filename: finalName, isArchive: res.isArchive, via: 'host', cancelled: true };
-
-      if (!pickerHandle && opts?.preferSavePicker !== false) {
-        pickerHandle = await tryOpenNativeSavePicker(finalName);
-        if (pickerHandle === 'cancelled') {
-          return { filename: finalName, isArchive: res.isArchive, via: 'picker', cancelled: true };
-        }
-      }
-
       const bytes = base64ToUint8Array(res.base64);
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: res.mimeType });
       if (pickerHandle) {
@@ -335,6 +358,7 @@ export function createMcpTransport(): FileTreeTransport {
       canUpdateContext = Boolean(caps?.updateModelContext);
       canSendMessage = Boolean(caps?.message);
       canHostDownload = Boolean(caps?.downloadFile);
+      canOpenLinks = Boolean(caps?.openLinks);
       handlers.onCapabilitiesChange();
 
       // Self-bootstrap eagerly if host did not deliver ontoolresult immediately.

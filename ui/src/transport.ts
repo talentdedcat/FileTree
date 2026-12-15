@@ -23,7 +23,8 @@ export interface DownloadOptions {
 export interface DownloadResult {
   filename: string;
   isArchive: boolean;
-  via: 'picker' | 'browser' | 'host' | 'sandbox_blocked';
+  via: 'picker' | 'browser' | 'host' | 'open_link' | 'sandbox_blocked';
+  port?: number;
   cancelled?: boolean;
 }
 

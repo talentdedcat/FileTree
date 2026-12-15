@@ -327,6 +327,66 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(dlEscape.isError, true);
 
+  // 6c. Loopback one-time download link bridge (for app.openLink local Save-As picker)
+  const linkBin = await client.callTool({
+    name: 'app_prepare_download_link',
+    arguments: { root: repoDir, relPath: 'sample.bin' },
+  });
+  assert.equal(linkBin.isError, undefined);
+  assert.match(linkBin.structuredContent.url, /^http:\/\/127\.0\.0\.1:\d+\/save\/[a-f0-9]{64}$/);
+  assert.equal(linkBin.structuredContent.filename, 'sample.bin');
+
+  const savePageRes = await fetch(linkBin.structuredContent.url);
+  assert.equal(savePageRes.status, 200);
+  assert.equal(savePageRes.headers.get('cache-control'), 'no-store');
+  const savePageHtml = await savePageRes.text();
+  assert.ok(savePageHtml.includes('showSaveFilePicker') && savePageHtml.includes('sample.bin'));
+
+  const rawBinUrl = linkBin.structuredContent.url.replace('/save/', '/raw/');
+  const rawBinRes = await fetch(rawBinUrl);
+  assert.equal(rawBinRes.status, 200);
+  assert.ok(rawBinRes.headers.get('content-disposition')?.includes('attachment'));
+  assert.deepEqual(
+    Buffer.from(await rawBinRes.arrayBuffer()),
+    Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]),
+  );
+
+  // Folder .zip via loopback download bridge + Python zipfile verification
+  const linkZip = await client.callTool({
+    name: 'app_prepare_download_link',
+    arguments: { root: repoDir, relPath: 'sub' },
+  });
+  assert.equal(linkZip.isError, undefined);
+  assert.equal(linkZip.structuredContent.isArchive, true);
+  assert.equal(linkZip.structuredContent.filename, 'sub.zip');
+  const rawZipRes = await fetch(linkZip.structuredContent.url.replace('/save/', '/raw/'));
+  assert.equal(rawZipRes.status, 200);
+  const rawZipBytes = Buffer.from(await rawZipRes.arrayBuffer());
+  const rawZipList = execFileSync(
+    'python3',
+    ['-c', 'import io, sys, zipfile; z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print("\\n".join(sorted(z.namelist())))'],
+    { input: rawZipBytes, encoding: 'utf8' },
+  );
+  assert.ok(rawZipList.includes('sub/keep.txt') && rawZipList.includes('sub/中文笔记.txt'));
+
+  // Inline live unsaved draft via loopback bridge + invalid token 404 check
+  const linkDraft = await client.callTool({
+    name: 'app_prepare_download_link',
+    arguments: { root: repoDir, relPath: 'README.md', filename: 'draft.md', inlineContent: '# Unsaved\n' },
+  });
+  assert.equal(linkDraft.isError, undefined);
+  const draftRes = await fetch(linkDraft.structuredContent.url.replace('/save/', '/raw/'));
+  assert.equal(await draftRes.text(), '# Unsaved\n');
+
+  const badTokenRes = await fetch(`http://127.0.0.1:${linkBin.structuredContent.port}/raw/${'0'.repeat(64)}`);
+  assert.equal(badTokenRes.status, 404);
+
+  const badLinkEscape = await client.callTool({
+    name: 'app_prepare_download_link',
+    arguments: { root: repoDir, relPath: '../../etc/passwd' },
+  });
+  assert.equal(badLinkEscape.isError, true);
+
   // 7. Preferences persistence (including code & folder themes + folder icon style)
   const prefRes = await client.callTool({
     name: 'app_save_prefs',
