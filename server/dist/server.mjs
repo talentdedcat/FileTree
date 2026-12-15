@@ -37940,116 +37940,6 @@ async function prepareDownloadEntry(rawRoot, relPath, opts = {}) {
     fileCount
   };
 }
-function sanitizeOutputFilename(rawName) {
-  const trimmed = rawName.trim();
-  if (!trimmed || trimmed.includes("\0") || trimmed.includes("/") || trimmed.includes("\\") || trimmed === "." || trimmed === "..") {
-    throw new Error(`Invalid output filename: "${rawName}"`);
-  }
-  return trimmed;
-}
-async function resolveNonCollidingPath(destDir, filename, overwrite) {
-  const first = path2.join(destDir, filename);
-  if (overwrite) {
-    return { absPath: first, finalName: filename };
-  }
-  try {
-    await fs2.lstat(first);
-  } catch (err) {
-    if (err?.code === "ENOENT") {
-      return { absPath: first, finalName: filename };
-    }
-    throw err;
-  }
-  const ext = path2.extname(filename);
-  const stem = ext ? filename.slice(0, -ext.length) : filename;
-  for (let i = 1; i <= 999; i++) {
-    const candidateName = `${stem} (${i})${ext}`;
-    const candidatePath = path2.join(destDir, candidateName);
-    try {
-      await fs2.lstat(candidatePath);
-    } catch (err) {
-      if (err?.code === "ENOENT") {
-        return { absPath: candidatePath, finalName: candidateName };
-      }
-      throw err;
-    }
-  }
-  throw new Error("Too many conflicting filenames in destination directory.");
-}
-async function saveDownloadToPath(rawRoot, relPath, rawDestDir, opts = {}) {
-  if (!rawDestDir || rawDestDir.includes("\0")) {
-    throw new Error("Destination directory is required.");
-  }
-  const destDir = path2.resolve(rawDestDir.trim().replace(/^~(?=\/|$)/, os.homedir()));
-  if (destDir === path2.parse(destDir).root) {
-    throw new Error(`Refusing to save directly into filesystem root: ${destDir}`);
-  }
-  const destStat = await fs2.stat(destDir).catch(() => null);
-  if (!destStat || !destStat.isDirectory()) {
-    throw new Error(`Destination directory not found: ${destDir}`);
-  }
-  let data;
-  let defaultName;
-  let isArchive = false;
-  let fileCount = 1;
-  if (typeof opts.inlineContent === "string") {
-    const root = validateRootDir(rawRoot);
-    const { absPath } = resolveInsideRoot(root, relPath);
-    data = Buffer.from(opts.inlineContent, "utf8");
-    defaultName = path2.basename(absPath) || "download.txt";
-  } else {
-    const dl = await prepareDownloadEntry(rawRoot, relPath, { maxBytes: opts.maxBytes });
-    data = dl.data;
-    defaultName = dl.filename;
-    isArchive = dl.isArchive;
-    fileCount = dl.fileCount;
-  }
-  const desiredName = sanitizeOutputFilename(opts.filename?.trim() || defaultName);
-  const { absPath: targetPath, finalName } = await resolveNonCollidingPath(destDir, desiredName, Boolean(opts.overwrite));
-  const tmpPath = path2.join(destDir, `.filetree-dl-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
-  try {
-    await fs2.writeFile(tmpPath, data);
-    await fs2.rename(tmpPath, targetPath);
-  } catch {
-    await fs2.rm(tmpPath, { force: true }).catch(() => {
-    });
-    await fs2.writeFile(targetPath, data);
-  }
-  return {
-    savedPath: targetPath,
-    filename: finalName,
-    size: data.length,
-    isArchive,
-    fileCount
-  };
-}
-async function listSubfolders(rawDir, showHidden = false) {
-  const expanded = (rawDir?.trim() || os.homedir()).replace(/^~(?=\/|$)/, os.homedir());
-  const dir = path2.resolve(expanded);
-  const st = await fs2.stat(dir);
-  if (!st.isDirectory()) {
-    throw new Error(`Not a directory: ${dir}`);
-  }
-  const dirents = await fs2.readdir(dir, { withFileTypes: true });
-  const folders = [];
-  for (const d of dirents) {
-    if (!showHidden && d.name.startsWith(".")) continue;
-    const childPath = path2.join(dir, d.name);
-    if (d.isDirectory()) {
-      folders.push({ name: d.name, path: childPath });
-    } else if (d.isSymbolicLink()) {
-      try {
-        const targetStat = await fs2.stat(childPath);
-        if (targetStat.isDirectory()) folders.push({ name: d.name, path: childPath });
-      } catch {
-      }
-    }
-  }
-  folders.sort((a, b) => a.name.localeCompare(b.name, void 0, { numeric: true, sensitivity: "base" }));
-  const parsedRoot = path2.parse(dir).root;
-  const parent = dir === parsedRoot ? null : path2.dirname(dir);
-  return { dir, parent, folders: folders.slice(0, 300) };
-}
 
 // server/src/prefs.ts
 import fs3 from "node:fs/promises";
@@ -38076,9 +37966,6 @@ var DEFAULT_PREFS = {
   codeTheme: "one",
   folderTheme: "semantic",
   folderStyle: "material",
-  downloadMode: "path",
-  downloadDir: "",
-  downloadAskPath: true,
   ignoreMode: "dim",
   ignoreItalic: true,
   ignoreBlur: false,
@@ -38125,8 +38012,6 @@ function sanitizePrefs(raw, base = DEFAULT_PREFS) {
   const codeTheme = typeof raw.codeTheme === "string" && VALID_CODE_THEMES.has(raw.codeTheme) ? raw.codeTheme : base.codeTheme;
   const folderTheme = typeof raw.folderTheme === "string" && VALID_FOLDER_THEMES.has(raw.folderTheme) ? raw.folderTheme : base.folderTheme;
   const folderStyle = typeof raw.folderStyle === "string" && VALID_FOLDER_STYLES.has(raw.folderStyle) ? raw.folderStyle : base.folderStyle;
-  const downloadMode = raw.downloadMode === "browser" || raw.downloadMode === "path" ? raw.downloadMode : base.downloadMode;
-  const downloadDir = typeof raw.downloadDir === "string" ? raw.downloadDir.trim() ? path3.resolve(raw.downloadDir.trim().replace(/^~(?=\/|$)/, os2.homedir())) : "" : base.downloadDir;
   const ignoreMode = raw.ignoreMode === "dim" || raw.ignoreMode === "hide" || raw.ignoreMode === "normal" ? raw.ignoreMode : base.ignoreMode;
   const sortBy = raw.sortBy === "name" || raw.sortBy === "mtime" || raw.sortBy === "size" ? raw.sortBy : base.sortBy;
   const sortDir = raw.sortDir === "asc" || raw.sortDir === "desc" ? raw.sortDir : base.sortDir;
@@ -38135,9 +38020,6 @@ function sanitizePrefs(raw, base = DEFAULT_PREFS) {
     codeTheme,
     folderTheme,
     folderStyle,
-    downloadMode,
-    downloadDir,
-    downloadAskPath: typeof raw.downloadAskPath === "boolean" ? raw.downloadAskPath : base.downloadAskPath,
     ignoreMode,
     ignoreItalic: typeof raw.ignoreItalic === "boolean" ? raw.ignoreItalic : base.ignoreItalic,
     ignoreBlur: typeof raw.ignoreBlur === "boolean" ? raw.ignoreBlur : base.ignoreBlur,
@@ -38185,13 +38067,6 @@ var PrefsStore = class {
     const current = await this.load();
     const recentRoots = [resolved, ...current.recentRoots.filter((r) => r !== resolved)].slice(0, MAX_RECENT_ROOTS);
     return this.update({ lastRoot: resolved, recentRoots });
-  }
-  async togglePinnedRoot(rootPath) {
-    const resolved = path3.resolve(rootPath);
-    const current = await this.load();
-    const exists = current.pinnedRoots.includes(resolved);
-    const pinnedRoots = exists ? current.pinnedRoots.filter((r) => r !== resolved) : [resolved, ...current.pinnedRoots].slice(0, 20);
-    return this.update({ pinnedRoots });
   }
   persist(prefs) {
     const doWrite = async () => {
@@ -38320,23 +38195,6 @@ async function resolveDefaultRoot(requestedRoot, prefs) {
   if (firstValid) return firstValid.path;
   return os2.homedir();
 }
-async function getDownloadDefaults() {
-  const home = path3.resolve(os2.homedir());
-  const candidates = [
-    { label: "Downloads", dir: path3.join(home, "Downloads") },
-    { label: "Desktop", dir: path3.join(home, "Desktop") },
-    { label: "Documents", dir: path3.join(home, "Documents") },
-    { label: "Home", dir: home }
-  ];
-  const quickDirs = [];
-  for (const c of candidates) {
-    if (await isExistingDir(c.dir)) {
-      quickDirs.push({ label: c.label, path: c.dir });
-    }
-  }
-  const defaultDir = quickDirs[0]?.path || home;
-  return { defaultDir, quickDirs };
-}
 
 // server/src/server.ts
 var APP_URI = "ui://filetree/app.html";
@@ -38458,7 +38316,7 @@ function createFileTreeServer(dataDir) {
         if (requestedRoot) {
           prefs = await prefsStore.rememberRoot(root);
         }
-        const [workspaces, listing, downloadDefaults] = await Promise.all([
+        const [workspaces, listing] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, "", {
             showHidden: prefs.showHidden,
@@ -38468,8 +38326,7 @@ function createFileTreeServer(dataDir) {
             sortDir: prefs.sortDir,
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false
-          }),
-          getDownloadDefaults()
+          })
         ]);
         const gitLabel = listing.git.isRepo ? `git:${listing.git.branch} (${listing.git.changedCount} changed)` : "non-git directory";
         const text = `Opened FileTree at ${root} (${listing.totalCount} entries, ${gitLabel}).${initialFileRel ? ` Selected file: ${initialFileRel}.` : ""}`;
@@ -38479,7 +38336,6 @@ function createFileTreeServer(dataDir) {
           workspaces,
           prefs,
           listing,
-          downloadDefaults,
           initialFileRel: initialFileRel || void 0
         });
       } catch (err) {
@@ -38500,7 +38356,7 @@ function createFileTreeServer(dataDir) {
       try {
         const prefs = await prefsStore.load();
         const root = await resolveDefaultRoot(requestedRoot || void 0, prefs);
-        const [workspaces, listing, downloadDefaults] = await Promise.all([
+        const [workspaces, listing] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, "", {
             showHidden: prefs.showHidden,
@@ -38510,10 +38366,9 @@ function createFileTreeServer(dataDir) {
             sortDir: prefs.sortDir,
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false
-          }),
-          getDownloadDefaults()
+          })
         ]);
-        return okResult("ok", { kind: "bootstrap", root, workspaces, prefs, listing, downloadDefaults });
+        return okResult("ok", { kind: "bootstrap", root, workspaces, prefs, listing });
       } catch (err) {
         return errResult(err);
       }
@@ -38532,7 +38387,7 @@ function createFileTreeServer(dataDir) {
       try {
         const root = await resolveDefaultRoot(rawRoot, await prefsStore.load());
         const prefs = await prefsStore.rememberRoot(root);
-        const [workspaces, listing, downloadDefaults] = await Promise.all([
+        const [workspaces, listing] = await Promise.all([
           discoverWorkspaces(prefs),
           listDirectory(root, "", {
             showHidden: prefs.showHidden,
@@ -38542,10 +38397,9 @@ function createFileTreeServer(dataDir) {
             sortDir: prefs.sortDir,
             foldersFirst: prefs.foldersFirst,
             forceGitRefresh: false
-          }),
-          getDownloadDefaults()
+          })
         ]);
-        return okResult("ok", { kind: "root_state", root, workspaces, prefs, listing, downloadDefaults });
+        return okResult("ok", { kind: "root_state", root, workspaces, prefs, listing });
       } catch (err) {
         return errResult(err);
       }
@@ -38821,9 +38675,6 @@ function createFileTreeServer(dataDir) {
         codeTheme: external_exports.enum(["one", "catppuccin", "github", "tokyo", "dracula", "nord", "solarized", "gruvbox", "rosepine", "vscode"]).optional(),
         folderTheme: external_exports.enum(["semantic", "vibrant", "pastel", "nordic", "mono"]).optional(),
         folderStyle: external_exports.enum(["material", "outline", "minimal"]).optional(),
-        downloadMode: external_exports.enum(["browser", "path"]).optional(),
-        downloadDir: external_exports.string().optional(),
-        downloadAskPath: external_exports.boolean().optional(),
         ignoreMode: external_exports.enum(["dim", "hide", "normal"]).optional(),
         ignoreItalic: external_exports.boolean().optional(),
         ignoreBlur: external_exports.boolean().optional(),
@@ -38870,72 +38721,6 @@ function createFileTreeServer(dataDir) {
           isArchive: dl.isArchive,
           fileCount: dl.fileCount
         });
-      } catch (err) {
-        return errResult(err);
-      }
-    }
-  );
-  server.registerTool(
-    "app_list_subfolders",
-    {
-      description: "List immediate subdirectories for the download destination picker.",
-      inputSchema: external_exports.object({
-        dir: external_exports.string().default(""),
-        showHidden: external_exports.boolean().optional()
-      }),
-      _meta: APP_ONLY_META
-    },
-    async ({ dir, showHidden }) => {
-      try {
-        const res = await listSubfolders(dir, showHidden ?? false);
-        return okResult("ok", { kind: "subfolders", ...res });
-      } catch (err) {
-        return errResult(err);
-      }
-    }
-  );
-  server.registerTool(
-    "app_save_download",
-    {
-      description: "Save a workspace file or zipped folder directly into a chosen destination directory.",
-      inputSchema: external_exports.object({
-        root: external_exports.string().min(1),
-        relPath: external_exports.string().default(""),
-        destDir: external_exports.string().min(1),
-        filename: external_exports.string().optional(),
-        inlineContent: external_exports.string().optional(),
-        overwrite: external_exports.boolean().optional()
-      }),
-      _meta: APP_ONLY_META
-    },
-    async ({ root, relPath, destDir, filename, inlineContent, overwrite }) => {
-      try {
-        const saved = await saveDownloadToPath(root, relPath, destDir, {
-          filename,
-          inlineContent,
-          overwrite
-        });
-        return okResult("saved", { kind: "download_saved", ...saved });
-      } catch (err) {
-        return errResult(err);
-      }
-    }
-  );
-  server.registerTool(
-    "app_toggle_pin",
-    {
-      description: "Pin or unpin a workspace directory in the quick switcher.",
-      inputSchema: external_exports.object({
-        root: external_exports.string().min(1)
-      }),
-      _meta: APP_ONLY_META
-    },
-    async ({ root }) => {
-      try {
-        const validRoot = validateRootDir(root);
-        const prefs = await prefsStore.togglePinnedRoot(validRoot);
-        const workspaces = await discoverWorkspaces(prefs);
-        return okResult("ok", { kind: "pin_updated", prefs, workspaces });
       } catch (err) {
         return errResult(err);
       }

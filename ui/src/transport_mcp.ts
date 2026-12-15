@@ -18,7 +18,6 @@ import {
   type DownloadOptions,
   type DownloadResult,
   type FileTreeTransport,
-  type SendToChatResult,
   type TransportHandlers,
 } from './transport.js';
 
@@ -26,7 +25,6 @@ const ACTION_TO_TOOL: Record<string, string> = {
   bootstrap: 'app_bootstrap',
   switch_root: 'app_switch_root',
   list_dir: 'app_list_dir',
-  list_subfolders: 'app_list_subfolders',
   read_file: 'app_read_file',
   write_file: 'app_write_file',
   create_entry: 'app_create_entry',
@@ -38,9 +36,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   git_diff: 'app_git_diff',
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
-  toggle_pin: 'app_toggle_pin',
   download_entry: 'app_download_entry',
-  save_download: 'app_save_download',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -102,10 +98,6 @@ export function createMcpTransport(): FileTreeTransport {
       return canUpdateContext;
     },
 
-    canSendToChat(): boolean {
-      return canSendMessage;
-    },
-
     canOpenNativeFile(): boolean {
       // Conversation-bound MCP views can open workspace files in the right aux pane;
       // global views have no aux pane (and also lack updateModelContext).
@@ -136,12 +128,12 @@ export function createMcpTransport(): FileTreeTransport {
     async toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {
       if (!canUpdateContext) return 'unsupported';
       const hasSel = Boolean(payload.selection && payload.selection.trim());
-      const snippet = (hasSel ? payload.selection! : (payload.content ?? '')).slice(0, 64_000);
       const rangeTag = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
       const label = `${payload.relPath}${rangeTag}`;
-      const body = snippet
-        ? `File: ${payload.absPath}${payload.lineRange ? ` (lines ${payload.lineRange[0]}-${payload.lineRange[1]})` : ''}\n\`\`\`\n${snippet}\n\`\`\``
-        : `File: ${payload.absPath} (${payload.fileKind}, ${payload.size} bytes)`;
+      // Pure path + optional selected snippet; never inject prompt/command text.
+      const body = hasSel
+        ? `${payload.absPath}${rangeTag}\n\`\`\`\n${payload.selection!.slice(0, 12_000)}\n\`\`\``
+        : payload.absPath;
       const sig = `${label}\0${body.length}\0${body.slice(0, 256)}`;
 
       const existing = attachedFiles.get(payload.absPath);
@@ -162,22 +154,6 @@ export function createMcpTransport(): FileTreeTransport {
       await syncModelContext();
       attachedChangeCb?.();
       return 'attached';
-    },
-
-    async sendToChat(message: string): Promise<SendToChatResult> {
-      if (!canSendMessage) {
-        return { ok: false, error: 'Current view is not attached to a conversation.' };
-      }
-      try {
-        const res = await app.sendMessage({
-          role: 'user',
-          content: [{ type: 'text', text: message }],
-        });
-        if (res?.isError) return { ok: false, error: 'Host declined message send.' };
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
     },
 
     async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {

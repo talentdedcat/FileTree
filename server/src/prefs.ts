@@ -11,13 +11,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   CodeTheme,
-  DownloadDefaults,
-  DownloadMode,
   FolderStyle,
   FolderTheme,
   IgnoreMode,
   Lang,
-  QuickDirItem,
   SortBy,
   SortDir,
   UserPrefs,
@@ -37,9 +34,6 @@ export const DEFAULT_PREFS: UserPrefs = {
   codeTheme: 'one',
   folderTheme: 'semantic',
   folderStyle: 'material',
-  downloadMode: 'path',
-  downloadDir: '',
-  downloadAskPath: true,
   ignoreMode: 'dim',
   ignoreItalic: true,
   ignoreBlur: false,
@@ -99,14 +93,6 @@ export function sanitizePrefs(raw: Record<string, unknown> | null | undefined, b
     typeof raw.folderStyle === 'string' && VALID_FOLDER_STYLES.has(raw.folderStyle as FolderStyle)
       ? (raw.folderStyle as FolderStyle)
       : base.folderStyle;
-  const downloadMode: DownloadMode =
-    raw.downloadMode === 'browser' || raw.downloadMode === 'path' ? raw.downloadMode : base.downloadMode;
-  const downloadDir =
-    typeof raw.downloadDir === 'string'
-      ? raw.downloadDir.trim()
-        ? path.resolve(raw.downloadDir.trim().replace(/^~(?=\/|$)/, os.homedir()))
-        : ''
-      : base.downloadDir;
   const ignoreMode: IgnoreMode =
     raw.ignoreMode === 'dim' || raw.ignoreMode === 'hide' || raw.ignoreMode === 'normal'
       ? raw.ignoreMode
@@ -120,9 +106,6 @@ export function sanitizePrefs(raw: Record<string, unknown> | null | undefined, b
     codeTheme,
     folderTheme,
     folderStyle,
-    downloadMode,
-    downloadDir,
-    downloadAskPath: typeof raw.downloadAskPath === 'boolean' ? raw.downloadAskPath : base.downloadAskPath,
     ignoreMode,
     ignoreItalic: typeof raw.ignoreItalic === 'boolean' ? raw.ignoreItalic : base.ignoreItalic,
     ignoreBlur: typeof raw.ignoreBlur === 'boolean' ? raw.ignoreBlur : base.ignoreBlur,
@@ -175,16 +158,6 @@ export class PrefsStore {
     const current = await this.load();
     const recentRoots = [resolved, ...current.recentRoots.filter((r) => r !== resolved)].slice(0, MAX_RECENT_ROOTS);
     return this.update({ lastRoot: resolved, recentRoots });
-  }
-
-  async togglePinnedRoot(rootPath: string): Promise<UserPrefs> {
-    const resolved = path.resolve(rootPath);
-    const current = await this.load();
-    const exists = current.pinnedRoots.includes(resolved);
-    const pinnedRoots = exists
-      ? current.pinnedRoots.filter((r) => r !== resolved)
-      : [resolved, ...current.pinnedRoots].slice(0, 20);
-    return this.update({ pinnedRoots });
   }
 
   private persist(prefs: UserPrefs): Promise<void> {
@@ -346,25 +319,4 @@ export async function resolveDefaultRoot(requestedRoot: string | undefined, pref
   if (firstValid) return firstValid.path;
 
   return os.homedir();
-}
-
-/**
- * Dynamically detect standard local download directories for the current OS user.
- */
-export async function getDownloadDefaults(): Promise<DownloadDefaults> {
-  const home = path.resolve(os.homedir());
-  const candidates: Array<{ label: string; dir: string }> = [
-    { label: 'Downloads', dir: path.join(home, 'Downloads') },
-    { label: 'Desktop', dir: path.join(home, 'Desktop') },
-    { label: 'Documents', dir: path.join(home, 'Documents') },
-    { label: 'Home', dir: home },
-  ];
-  const quickDirs: QuickDirItem[] = [];
-  for (const c of candidates) {
-    if (await isExistingDir(c.dir)) {
-      quickDirs.push({ label: c.label, path: c.dir });
-    }
-  }
-  const defaultDir = quickDirs[0]?.path || home;
-  return { defaultDir, quickDirs };
 }

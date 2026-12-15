@@ -19,26 +19,12 @@ export type CodeTheme =
   | 'vscode';
 export type FolderTheme = 'semantic' | 'vibrant' | 'pastel' | 'nordic' | 'mono';
 export type FolderStyle = 'material' | 'outline' | 'minimal';
-export type DownloadMode = 'browser' | 'path';
-
-export interface QuickDirItem {
-  label: string;
-  path: string;
-}
-
-export interface DownloadDefaults {
-  defaultDir: string;
-  quickDirs: QuickDirItem[];
-}
 
 export interface UserPrefs {
   lang: Lang;
   codeTheme: CodeTheme;
   folderTheme: FolderTheme;
   folderStyle: FolderStyle;
-  downloadMode: DownloadMode;
-  downloadDir: string;
-  downloadAskPath: boolean;
   ignoreMode: IgnoreMode;
   ignoreItalic: boolean;
   ignoreBlur: boolean;

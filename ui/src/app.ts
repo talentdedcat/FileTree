@@ -18,13 +18,11 @@ import {
 } from './highlight.js';
 import { getMessages, type Messages } from './i18n.js';
 import { fileIconHtml, ICONS } from './icons.js';
-import type { ChatAttachPayload, FileTreeTransport } from './transport.js';
+import { pathToFileUri, type ChatAttachPayload, type FileTreeTransport } from './transport.js';
 import type {
   ChangedFileItem,
   CodeTheme,
   DirListing,
-  DownloadDefaults,
-  DownloadMode,
   FileReadResult,
   FolderStyle,
   FolderTheme,
@@ -45,46 +43,39 @@ interface VisibleRow {
   parentRel: string;
 }
 
+type ViewerMode = 'edit' | 'code' | 'preview' | 'table' | 'diff';
+
+interface OpenTab {
+  absPath: string;
+  relPath: string;
+  name: string;
+  ext: string;
+  file: FileReadResult;
+  viewerMode: ViewerMode;
+  editDraft: string;
+  dirty: boolean;
+  highlightLine?: number;
+  diffData: { relPath: string; hasDiff: boolean; diff: string; truncated: boolean } | null;
+  scrollTop: number;
+  selStart: number;
+  selEnd: number;
+  cursorLine: number;
+  cursorCol: number;
+}
+
 type ModalState =
   | { kind: 'delete'; entry: TreeEntry; childCount?: number }
   | { kind: 'move'; entry: TreeEntry }
-  | { kind: 'unsaved'; onDiscard: () => void }
-  | { kind: 'conflict' }
-  | {
-      kind: 'download';
-      relPath: string;
-      name: string;
-      isDir: boolean;
-      filename: string;
-      destDir: string;
-      mode: DownloadMode;
-      inlineContent?: string;
-      mimeType?: string;
-      rememberDir: boolean;
-      skipPrompt: boolean;
-      browserOpen: boolean;
-      browsingDir: string;
-      browserParent: string | null;
-      browserFolders: Array<{ name: string; path: string }>;
-      browserLoading: boolean;
-      saving: boolean;
-    }
-  | {
-      kind: 'chat';
-      payload: ChatAttachPayload;
-      prompt: string;
-      sending: boolean;
-    };
+  | { kind: 'unsaved'; fileName: string; onDiscard: () => void }
+  | { kind: 'conflict' };
 
 type InlineOp =
   | { kind: 'rename'; entry: TreeEntry; depth: number }
   | { kind: 'create_file' | 'create_dir'; parentRel: string; depth: number };
 
-interface ContextMenuState {
-  x: number;
-  y: number;
-  entry: TreeEntry;
-}
+type ContextMenuState =
+  | { kind: 'tree'; x: number; y: number; entry: TreeEntry }
+  | { kind: 'tab'; x: number; y: number; absPath: string };
 
 const CODE_THEME_CATALOG: Array<{
   id: CodeTheme;
@@ -110,9 +101,6 @@ const DEFAULT_PREFS: UserPrefs = {
   codeTheme: 'one',
   folderTheme: 'semantic',
   folderStyle: 'material',
-  downloadMode: 'path',
-  downloadDir: '',
-  downloadAskPath: true,
   ignoreMode: 'dim',
   ignoreItalic: true,
   ignoreBlur: false,
@@ -167,11 +155,12 @@ const state = {
   searchFileMatches: [] as SearchFileMatch[],
   searchContentMatches: [] as SearchContentMatch[],
   searchTruncated: false,
+  openTabs: [] as OpenTab[],
+  activeTabPath: null as string | null,
   openFile: null as FileReadResult | null,
   loadingFile: false,
-  viewerMode: 'code' as 'code' | 'edit' | 'preview' | 'table' | 'diff',
+  viewerMode: 'edit' as ViewerMode,
   imageBackdrop: 'checker' as 'checker' | 'light' | 'dark',
-  downloadDefaults: { defaultDir: '', quickDirs: [] } as DownloadDefaults,
   editDraft: '',
   dirty: false,
   saving: false,
@@ -187,7 +176,6 @@ const state = {
   compact: false,
   showViewerInCompact: false,
   canUpdateContext: false,
-  canSendToChat: false,
   canOpenNative: false,
   visibleRows: [] as VisibleRow[],
 };
@@ -251,10 +239,10 @@ function showToast(msg: string, kind: 'ok' | 'err' | 'info' = 'info'): void {
   }, kind === 'err' ? 4200 : 2400);
 }
 
-async function copyText(text: string): Promise<void> {
+async function writeClipboardSilent(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
-    showToast(t().toastCopied, 'ok');
+    return true;
   } catch {
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -263,27 +251,217 @@ async function copyText(text: string): Promise<void> {
     document.body.appendChild(ta);
     ta.select();
     try {
-      document.execCommand('copy');
-      showToast(t().toastCopied, 'ok');
+      return document.execCommand('copy');
     } catch {
-      showToast('Clipboard unavailable', 'err');
+      return false;
     } finally {
       ta.remove();
     }
   }
 }
 
+async function copyText(text: string): Promise<void> {
+  const ok = await writeClipboardSilent(text);
+  showToast(ok ? t().toastCopied : 'Clipboard unavailable', ok ? 'ok' : 'err');
+}
+
 async function callAction<T = Record<string, unknown>>(action: string, args: Record<string, unknown>): Promise<T> {
   return activeTransport.call<T>(action, args);
 }
 
-function guardUnsaved(action: () => void): void {
-  if (state.dirty && state.openFile) {
-    state.modal = { kind: 'unsaved', onDiscard: action };
+function getActiveTab(): OpenTab | undefined {
+  if (!state.activeTabPath) return undefined;
+  return state.openTabs.find((tab) => tab.absPath === state.activeTabPath);
+}
+
+function snapshotActiveTab(): void {
+  const tab = getActiveTab();
+  if (!tab) return;
+  tab.viewerMode = state.viewerMode;
+  tab.editDraft = state.editDraft;
+  tab.dirty = state.dirty;
+  tab.diffData = state.diffData;
+  tab.cursorLine = state.cursorLine;
+  tab.cursorCol = state.cursorCol;
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  if (ta) {
+    tab.scrollTop = ta.scrollTop;
+    tab.selStart = ta.selectionStart;
+    tab.selEnd = ta.selectionEnd;
+  } else {
+    const sc = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body, .csv-preview-wrap');
+    if (sc) tab.scrollTop = sc.scrollTop;
+  }
+}
+
+function syncStateFromTab(tab: OpenTab | null): void {
+  if (!tab) {
+    state.activeTabPath = null;
+    state.openFile = null;
+    state.viewerMode = 'edit';
+    state.editDraft = '';
+    state.dirty = false;
+    state.diffData = null;
+    state.highlightLine = undefined;
+    state.cursorLine = 1;
+    state.cursorCol = 1;
+    return;
+  }
+  state.activeTabPath = tab.absPath;
+  state.openFile = tab.file;
+  state.viewerMode = tab.viewerMode;
+  state.editDraft = tab.editDraft;
+  state.dirty = tab.dirty;
+  state.diffData = tab.diffData;
+  state.highlightLine = tab.highlightLine;
+  state.cursorLine = tab.cursorLine;
+  state.cursorCol = tab.cursorCol;
+  state.selectedPath = tab.relPath;
+}
+
+function activateTab(absPath: string, opts: { highlightLine?: number } = {}): void {
+  if (state.activeTabPath === absPath && opts.highlightLine === undefined) {
+    if (state.compact) {
+      state.showViewerInCompact = true;
+      syncCompactClass();
+    }
+    return;
+  }
+  snapshotActiveTab();
+  const tab = state.openTabs.find((x) => x.absPath === absPath);
+  if (!tab) return;
+  if (opts.highlightLine !== undefined) {
+    tab.highlightLine = opts.highlightLine;
+    tab.cursorLine = opts.highlightLine;
+    tab.cursorCol = 1;
+  }
+  syncStateFromTab(tab);
+  if (state.compact) {
+    state.showViewerInCompact = true;
+    syncCompactClass();
+  }
+  renderTreePane();
+  renderViewerPane();
+  renderStatusbar();
+  requestAnimationFrame(() => {
+    const activeTabEl = elViewerPane.querySelector<HTMLElement>('.editor-tab.active');
+    activeTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (opts.highlightLine !== undefined) {
+      scrollViewerToLine(opts.highlightLine);
+    } else {
+      restoreTabScroll(tab);
+    }
+  });
+}
+
+function scrollViewerToLine(line: number): void {
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  if (ta) {
+    const lineHeight = Math.round(state.prefs.fontSize * 1.64);
+    ta.scrollTop = Math.max(0, (line - 4) * lineHeight);
+    const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+    if (hl) hl.scrollTop = ta.scrollTop;
+  } else {
+    const lineEl = elViewerPane.querySelector(`.code-line[data-line="${line}"]`);
+    lineEl?.scrollIntoView({ block: 'center' });
+  }
+}
+
+function restoreTabScroll(tab: OpenTab): void {
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  if (ta) {
+    ta.scrollTop = tab.scrollTop;
+    const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+    if (hl) hl.scrollTop = tab.scrollTop;
+  } else {
+    const sc = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body, .csv-preview-wrap');
+    if (sc) sc.scrollTop = tab.scrollTop;
+  }
+}
+
+function forceCloseTab(absPath: string): void {
+  const idx = state.openTabs.findIndex((x) => x.absPath === absPath);
+  if (idx < 0) return;
+  const wasActive = state.activeTabPath === absPath;
+  state.openTabs.splice(idx, 1);
+  if (wasActive) {
+    const next = state.openTabs[idx] ?? state.openTabs[idx - 1] ?? null;
+    syncStateFromTab(next);
+    if (!next) {
+      state.showViewerInCompact = false;
+      syncCompactClass();
+    }
+  }
+  renderTreePane();
+  renderViewerPane();
+  renderStatusbar();
+}
+
+function closeTab(absPath: string, afterClose?: () => void): void {
+  snapshotActiveTab();
+  const tab = state.openTabs.find((x) => x.absPath === absPath);
+  if (!tab) {
+    afterClose?.();
+    return;
+  }
+  if (tab.dirty) {
+    activateTab(absPath);
+    state.modal = {
+      kind: 'unsaved',
+      fileName: tab.name,
+      onDiscard: () => {
+        forceCloseTab(absPath);
+        afterClose?.();
+      },
+    };
+    renderOverlay();
+    return;
+  }
+  forceCloseTab(absPath);
+  afterClose?.();
+}
+
+function closeTabsBatch(absPaths: string[]): void {
+  snapshotActiveTab();
+  const remaining = [...absPaths];
+  const step = () => {
+    while (remaining.length > 0) {
+      const nextPath = remaining.shift()!;
+      const tab = state.openTabs.find((x) => x.absPath === nextPath);
+      if (!tab) continue;
+      if (tab.dirty) {
+        closeTab(nextPath, step);
+        return;
+      }
+      forceCloseTab(nextPath);
+    }
+  };
+  step();
+}
+
+function guardAllUnsaved(action: () => void): void {
+  snapshotActiveTab();
+  const dirtyTab = state.openTabs.find((x) => x.dirty);
+  if (dirtyTab) {
+    activateTab(dirtyTab.absPath);
+    state.modal = {
+      kind: 'unsaved',
+      fileName: dirtyTab.name,
+      onDiscard: () => {
+        dirtyTab.dirty = false;
+        dirtyTab.editDraft = dirtyTab.file.content ?? '';
+        state.dirty = false;
+        guardAllUnsaved(action);
+      },
+    };
     renderOverlay();
     return;
   }
   action();
+}
+
+function hasAnyUnsavedTab(): boolean {
+  return state.dirty || state.openTabs.some((x) => x.dirty);
 }
 
 function isFileEditable(file: FileReadResult | null): boolean {
@@ -339,7 +517,6 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   const workspaces = (payload.workspaces as WorkspaceItem[]) || [];
   const prefs = { ...DEFAULT_PREFS, ...((payload.prefs as Partial<UserPrefs>) || {}) };
   const listing = payload.listing as DirListing;
-  const downloadDefaults = payload.downloadDefaults as DownloadDefaults | undefined;
 
   state.bootstrapped = true;
   state.loadingRoot = false;
@@ -347,7 +524,6 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   state.root = root;
   state.workspaces = workspaces;
   state.prefs = prefs;
-  if (downloadDefaults) state.downloadDefaults = downloadDefaults;
   state.git = listing?.git ?? { ...EMPTY_GIT };
   state.dirCache.clear();
   if (listing) state.dirCache.set('', listing);
@@ -356,9 +532,8 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   state.inlineOp = null;
   state.contextMenu = null;
   state.changedFiles = [];
-  state.openFile = null;
-  state.dirty = false;
-  state.diffData = null;
+  state.openTabs = [];
+  syncStateFromTab(null);
   state.showViewerInCompact = false;
 
   applyStyleVars();
@@ -375,8 +550,7 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
 async function switchRoot(newRoot: string): Promise<void> {
   const trimmed = newRoot.trim();
   if (!trimmed) return;
-  guardUnsaved(async () => {
-    state.dirty = false;
+  guardAllUnsaved(async () => {
     state.loadingRoot = true;
     renderAll();
     try {
@@ -460,74 +634,67 @@ async function revealAndOpenFile(relPath: string, highlightLine?: number): Promi
 
 async function openFileRel(
   relPath: string,
-  opts: { maxBytes?: number; highlightLine?: number; keepMode?: boolean; forceMode?: 'code' | 'edit' } = {},
+  opts: { maxBytes?: number; highlightLine?: number; forceReload?: boolean } = {},
 ): Promise<void> {
-  const execute = async () => {
-    state.loadingFile = true;
-    state.dirty = false;
-    state.diffData = null;
-    state.highlightLine = opts.highlightLine;
-    if (state.compact) state.showViewerInCompact = true;
-    syncCompactClass();
-    renderViewerPane();
-    renderStatusbar();
-    try {
-      const res = await callAction<{ file: FileReadResult }>('read_file', {
-        root: state.root,
-        relPath,
-        maxBytes: opts.maxBytes,
-      });
-      state.openFile = res.file;
-      state.editDraft = res.file.content ?? '';
-      state.dirty = false;
-      state.cursorLine = opts.highlightLine ?? 1;
-      state.cursorCol = 1;
-      if (opts.forceMode === 'code') {
-        state.viewerMode = 'code';
-      } else if (opts.forceMode === 'edit' && isFileEditable(res.file)) {
-        state.viewerMode = 'edit';
-      } else if (!opts.keepMode) {
-        if (res.file.fileKind === 'text' && !res.file.readonly && !res.file.truncated) {
-          state.viewerMode = 'edit';
-        } else {
-          state.viewerMode = 'code';
-        }
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'err');
-    } finally {
-      state.loadingFile = false;
-      renderViewerPane();
-      renderStatusbar();
-      if (opts.highlightLine) {
-        const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
-        if (ta) {
-          const lineHeight = Math.round(state.prefs.fontSize * 1.64);
-          ta.scrollTop = Math.max(0, (opts.highlightLine - 4) * lineHeight);
-          const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
-          if (hl) hl.scrollTop = ta.scrollTop;
-        } else {
-          const lineEl = elViewerPane.querySelector(`.code-line[data-line="${opts.highlightLine}"]`);
-          lineEl?.scrollIntoView({ block: 'center' });
-        }
-      }
-    }
-  };
-
-  if (state.openFile?.relPath === relPath && state.dirty && !opts.maxBytes) {
-    if (state.compact) {
-      state.showViewerInCompact = true;
-      syncCompactClass();
-    }
+  const existing = state.openTabs.find((tab) => tab.relPath === relPath);
+  if (existing && !opts.maxBytes && !opts.forceReload) {
+    activateTab(existing.absPath, { highlightLine: opts.highlightLine });
     return;
   }
 
-  if (state.openFile?.relPath !== relPath) {
-    guardUnsaved(() => {
-      void execute();
+  snapshotActiveTab();
+  state.loadingFile = true;
+  if (state.compact) state.showViewerInCompact = true;
+  syncCompactClass();
+  renderViewerPane();
+  renderStatusbar();
+  try {
+    const res = await callAction<{ file: FileReadResult }>('read_file', {
+      root: state.root,
+      relPath,
+      maxBytes: opts.maxBytes,
     });
-  } else {
-    await execute();
+    const file = res.file;
+    const defaultMode: ViewerMode =
+      file.fileKind === 'text' && !file.readonly && !file.truncated ? 'edit' : 'code';
+
+    const existingIdx = state.openTabs.findIndex((tab) => tab.absPath === file.absPath);
+    const nextTab: OpenTab = {
+      absPath: file.absPath,
+      relPath: file.relPath,
+      name: file.name,
+      ext: file.ext,
+      file,
+      viewerMode: existingIdx >= 0 && opts.forceReload ? state.openTabs[existingIdx].viewerMode : defaultMode,
+      editDraft: file.content ?? '',
+      dirty: false,
+      highlightLine: opts.highlightLine,
+      diffData: null,
+      scrollTop: 0,
+      selStart: 0,
+      selEnd: 0,
+      cursorLine: opts.highlightLine ?? 1,
+      cursorCol: 1,
+    };
+    if (existingIdx >= 0) {
+      state.openTabs[existingIdx] = nextTab;
+    } else {
+      state.openTabs.push(nextTab);
+    }
+    syncStateFromTab(nextTab);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : String(err), 'err');
+  } finally {
+    state.loadingFile = false;
+    renderTreePane();
+    renderViewerPane();
+    renderStatusbar();
+    requestAnimationFrame(() => {
+      elViewerPane.querySelector<HTMLElement>('.editor-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (opts.highlightLine) {
+        scrollViewerToLine(opts.highlightLine);
+      }
+    });
   }
 }
 
@@ -558,6 +725,12 @@ async function saveCurrentFile(force = false): Promise<boolean> {
     file.truncated = false;
     state.dirty = false;
     state.diffData = null;
+    const activeTab = getActiveTab();
+    if (activeTab) {
+      activeTab.editDraft = state.editDraft;
+      activeTab.dirty = false;
+      activeTab.diffData = null;
+    }
     savedOk = true;
     showToast(t().toastSaved(file.name), 'ok');
     void refreshExpandedDirs(true);
@@ -581,6 +754,8 @@ async function loadCurrentDiff(): Promise<void> {
   const file = state.openFile;
   if (!file) return;
   state.viewerMode = 'diff';
+  const activeTab = getActiveTab();
+  if (activeTab) activeTab.viewerMode = 'diff';
   state.loadingDiff = true;
   renderViewerPane();
   try {
@@ -589,6 +764,7 @@ async function loadCurrentDiff(): Promise<void> {
       { root: state.root, relPath: file.relPath },
     );
     state.diffData = res;
+    if (activeTab && activeTab.absPath === file.absPath) activeTab.diffData = res;
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
   } finally {
@@ -683,20 +859,6 @@ async function updatePrefs(patch: Partial<UserPrefs>, reloadTree = false): Promi
   }
 }
 
-async function togglePinCurrentRoot(): Promise<void> {
-  if (!state.root) return;
-  try {
-    const res = await callAction<{ prefs: UserPrefs; workspaces: WorkspaceItem[] }>('toggle_pin', {
-      root: state.root,
-    });
-    state.prefs = res.prefs;
-    state.workspaces = res.workspaces;
-    renderTopbar();
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err), 'err');
-  }
-}
-
 async function submitCreateEntry(kind: 'file' | 'dir', parentRel: string, name: string): Promise<void> {
   const trimmed = name.trim();
   state.inlineOp = null;
@@ -717,8 +879,6 @@ async function submitCreateEntry(kind: 'file' | 'dir', parentRel: string, name: 
     state.selectedPath = res.created.relPath;
     if (res.created.kind === 'file') {
       await revealAndOpenFile(res.created.relPath);
-      state.viewerMode = 'edit';
-      renderViewerPane();
     } else {
       state.expanded.add(res.created.relPath);
       await loadDir(res.created.relPath);
@@ -757,7 +917,6 @@ async function submitRenameEntry(entry: TreeEntry, newValue: string, isFullRelPa
       newRel,
     });
     showToast(t().toastRenamed(res.renamed.newRel), 'ok');
-    // Remap all expanded descendant folders and drop stale dirCache keys under the moved path.
     const oldPrefix = `${entry.relPath}/`;
     const nextExpanded = new Set<string>();
     for (const p of state.expanded) {
@@ -771,24 +930,33 @@ async function submitRenameEntry(entry: TreeEntry, newValue: string, isFullRelPa
         state.dirCache.delete(key);
       }
     }
+    // Remap all affected open tabs cleanly.
+    for (const tab of state.openTabs) {
+      if (tab.relPath === entry.relPath) {
+        const oldAbs = tab.absPath;
+        tab.relPath = res.renamed.newRel;
+        tab.absPath = res.renamed.absPath;
+        tab.name = res.renamed.newRel.split('/').pop() || tab.name;
+        tab.ext = tab.name.includes('.') ? tab.name.slice(tab.name.lastIndexOf('.')).toLowerCase() : '';
+        tab.file.relPath = tab.relPath;
+        tab.file.absPath = tab.absPath;
+        tab.file.name = tab.name;
+        tab.file.ext = tab.ext;
+        if (state.activeTabPath === oldAbs) state.activeTabPath = tab.absPath;
+      } else if (tab.relPath.startsWith(oldPrefix)) {
+        const oldAbs = tab.absPath;
+        const suffix = tab.relPath.slice(oldPrefix.length);
+        tab.relPath = `${res.renamed.newRel}/${suffix}`;
+        tab.absPath = `${res.renamed.absPath}/${suffix}`;
+        tab.file.relPath = tab.relPath;
+        tab.file.absPath = tab.absPath;
+        if (state.activeTabPath === oldAbs) state.activeTabPath = tab.absPath;
+      }
+    }
     state.selectedPath = res.renamed.newRel;
     await refreshExpandedDirs(true);
-    if (state.openFile?.relPath === entry.relPath) {
-      if (state.dirty) {
-        // Keep unsaved draft intact while updating path metadata so Save writes to the renamed file.
-        state.openFile.relPath = res.renamed.newRel;
-        state.openFile.absPath = res.renamed.absPath;
-        state.openFile.name = res.renamed.newRel.split('/').pop() || state.openFile.name;
-        renderViewerPane();
-      } else {
-        await openFileRel(res.renamed.newRel, { keepMode: true });
-      }
-    } else if (state.openFile && state.openFile.relPath.startsWith(oldPrefix)) {
-      const subSuffix = state.openFile.relPath.slice(oldPrefix.length);
-      state.openFile.relPath = `${res.renamed.newRel}/${subSuffix}`;
-      state.openFile.absPath = `${res.renamed.absPath}/${subSuffix}`;
-      renderViewerPane();
-    }
+    renderViewerPane();
+    renderStatusbar();
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
     renderTreePane();
@@ -833,12 +1001,11 @@ async function submitDeleteEntry(entry: TreeEntry, recursive = false): Promise<v
     for (const key of [...state.dirCache.keys()]) {
       if (key === entry.relPath || key.startsWith(delPrefix)) state.dirCache.delete(key);
     }
-    if (state.openFile && (state.openFile.relPath === entry.relPath || state.openFile.relPath.startsWith(`${entry.relPath}/`))) {
-      state.openFile = null;
-      state.dirty = false;
-      state.showViewerInCompact = false;
-      syncCompactClass();
-      renderViewerPane();
+    const doomedTabs = state.openTabs
+      .filter((tab) => tab.relPath === entry.relPath || tab.relPath.startsWith(delPrefix))
+      .map((tab) => tab.absPath);
+    for (const absPath of doomedTabs) {
+      forceCloseTab(absPath);
     }
     if (state.selectedPath === entry.relPath) state.selectedPath = '';
     await refreshExpandedDirs(true);
@@ -884,16 +1051,19 @@ function syncAttachButtonState(): void {
 }
 
 async function runAttachPayload(payload: ChatAttachPayload): Promise<void> {
+  const refText = buildCopyRefText(payload);
   try {
     const outcome = await activeTransport.toggleAttachToChat(payload);
     if (outcome === 'attached') {
+      void writeClipboardSilent(refText);
       showToast(t().toastAttached(payload.name), 'ok');
     } else if (outcome === 'updated') {
+      void writeClipboardSilent(refText);
       showToast(t().toastAttachedUpdated(payload.name), 'ok');
     } else if (outcome === 'detached') {
       showToast(t().toastDetached(payload.name), 'info');
     } else {
-      await copyText(payload.absPath);
+      await writeClipboardSilent(refText);
       showToast(t().toastAttachUnsupported, 'info');
     }
     syncAttachButtonState();
@@ -902,22 +1072,7 @@ async function runAttachPayload(payload: ChatAttachPayload): Promise<void> {
   }
 }
 
-function buildChatMessageText(payload: ChatAttachPayload, userPrompt: string): string {
-  const fileUri = 'file://' + payload.absPath.split('/').map((s) => encodeURIComponent(s)).join('/');
-  const rangeStr = payload.lineRange ? ` (L${payload.lineRange[0]}-L${payload.lineRange[1]})` : '';
-  const header = `[${payload.relPath}](${fileUri})${rangeStr}`;
-  const note = userPrompt.trim();
-  const lines: string[] = [];
-  if (note) lines.push(note);
-  lines.push(`Referencing file: ${header}`);
-  if (payload.selection && payload.selection.trim()) {
-    const ext = payload.name.includes('.') ? payload.name.slice(payload.name.lastIndexOf('.') + 1).toLowerCase() : '';
-    lines.push(`\`\`\`${ext}\n${payload.selection.slice(0, 12_000)}\n\`\`\``);
-  }
-  return lines.join('\n\n');
-}
-
-function buildCopyRefText(payload: ChatAttachPayload): string {
+function buildCopyRefText(payload: Pick<ChatAttachPayload, 'relPath' | 'selection' | 'lineRange'>): string {
   const range = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
   const base = `@${payload.relPath}${range}`;
   if (payload.selection && payload.selection.trim()) {
@@ -926,249 +1081,84 @@ function buildCopyRefText(payload: ChatAttachPayload): string {
   return base;
 }
 
-function openChatModalForFile(file: FileReadResult): void {
-  const liveContent =
-    state.openFile?.absPath === file.absPath && (state.viewerMode === 'edit' || state.dirty)
-      ? state.editDraft
-      : file.content;
+function attachFileToChat(file: FileReadResult): void {
   const sel = state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
-  state.modal = {
-    kind: 'chat',
-    payload: {
-      absPath: file.absPath,
-      relPath: file.relPath,
-      name: file.name,
-      fileKind: file.fileKind,
-      size: file.size,
-      content: liveContent,
-      selection: sel?.text,
-      lineRange: sel?.lineRange,
-    },
-    prompt: '',
-    sending: false,
-  };
-  renderOverlay();
+  void runAttachPayload({
+    absPath: file.absPath,
+    relPath: file.relPath,
+    name: file.name,
+    fileKind: file.fileKind,
+    size: file.size,
+    selection: sel?.text,
+    lineRange: sel?.lineRange,
+  });
 }
 
-async function openChatModalForEntry(entry: TreeEntry): Promise<void> {
+function attachEntryToChat(entry: TreeEntry): void {
   if (state.openFile?.absPath === entry.absPath) {
-    openChatModalForFile(state.openFile);
+    attachFileToChat(state.openFile);
     return;
   }
-  try {
-    const res = await callAction<{ file: FileReadResult }>('read_file', {
-      root: state.root,
-      relPath: entry.relPath,
-    });
-    openChatModalForFile(res.file);
-  } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err), 'err');
-  }
+  void runAttachPayload({
+    absPath: entry.absPath,
+    relPath: entry.relPath,
+    name: entry.name,
+    fileKind: isDirEntry(entry) ? 'dir' : 'text',
+    size: entry.size,
+  });
 }
 
-async function submitSendToChatModal(): Promise<void> {
-  if (state.modal?.kind !== 'chat' || state.modal.sending) return;
-  const modal = state.modal;
-  const inp = elOverlay.querySelector<HTMLTextAreaElement>('#chat-modal-prompt');
-  const promptText = inp ? inp.value : modal.prompt;
-  modal.prompt = promptText;
-  modal.sending = true;
-  renderOverlay();
-
-  const message = buildChatMessageText(modal.payload, promptText);
-  const res = await activeTransport.sendToChat(message);
-  if (res.ok) {
-    state.modal = null;
-    renderOverlay();
-    showToast(t().toastSentToChat(modal.payload.name), 'ok');
-    return;
-  }
-
-  modal.sending = false;
-  renderOverlay();
-  await copyText(message);
-  showToast(t().toastSendFallbackCopied(res.error || 'unavailable'), 'info');
+function copyFileAtRef(file: FileReadResult): void {
+  const sel = state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
+  const text = buildCopyRefText({
+    relPath: file.relPath,
+    selection: sel?.text,
+    lineRange: sel?.lineRange,
+  });
+  void copyText(text);
 }
 
-function resolveEffectiveDownloadDir(): string {
-  return state.prefs.downloadDir || state.downloadDefaults.defaultDir || state.root;
-}
-
-async function loadDownloadBrowser(dir: string): Promise<void> {
-  if (state.modal?.kind !== 'download') return;
-  state.modal.browserLoading = true;
-  renderOverlay();
-  try {
-    const res = await callAction<{ dir: string; parent: string | null; folders: Array<{ name: string; path: string }> }>(
-      'list_subfolders',
-      { dir },
-    );
-    if (state.modal?.kind === 'download') {
-      state.modal.browsingDir = res.dir;
-      state.modal.destDir = res.dir;
-      state.modal.browserParent = res.parent;
-      state.modal.browserFolders = res.folders;
-      state.modal.browserLoading = false;
-      renderOverlay();
-    }
-  } catch (err) {
-    if (state.modal?.kind === 'download') {
-      state.modal.browserLoading = false;
-      renderOverlay();
-    }
-    showToast(err instanceof Error ? err.message : String(err), 'err');
-  }
-}
-
-async function runBrowserDownload(
+function downloadEntryDirect(
   relPath: string,
   opts: { filename: string; inlineContent?: string; mimeType?: string },
-): Promise<boolean> {
-  const res = await activeTransport.downloadEntry(state.root, relPath, {
-    filename: opts.filename,
-    inlineContent: opts.inlineContent,
-    mimeType: opts.mimeType,
-    preferSavePicker: true,
-  });
-  if (res.cancelled) return false;
-  if (res.via === 'picker') {
-    showToast(t().toastDownloadedPicker(res.filename), 'ok');
-  } else {
-    showToast(t().toastDownloadedBrowser(res.filename), 'ok');
-  }
-  return true;
-}
-
-async function runSaveToPathDownload(
-  relPath: string,
-  destDir: string,
-  opts: { filename: string; inlineContent?: string },
-): Promise<string> {
-  const res = await callAction<{ savedPath: string; filename: string }>('save_download', {
-    root: state.root,
-    relPath,
-    destDir,
-    filename: opts.filename,
-    inlineContent: opts.inlineContent,
-  });
-  showToast(t().toastSavedToPath(res.savedPath), 'ok');
-  return res.savedPath;
-}
-
-function openDownloadModal(params: {
-  relPath: string;
-  name: string;
-  isDir: boolean;
-  inlineContent?: string;
-  mimeType?: string;
-}): void {
-  const defaultFilename = params.isDir ? `${params.name}.zip` : params.name;
-  const defaultDest = resolveEffectiveDownloadDir();
-
-  if (!state.prefs.downloadAskPath) {
-    if (state.prefs.downloadMode === 'path' && defaultDest) {
-      void runSaveToPathDownload(params.relPath, defaultDest, {
-        filename: defaultFilename,
-        inlineContent: params.inlineContent,
-      }).catch((err) => showToast(err instanceof Error ? err.message : String(err), 'err'));
-    } else {
-      void runBrowserDownload(params.relPath, {
-        filename: defaultFilename,
-        inlineContent: params.inlineContent,
-        mimeType: params.mimeType,
-      }).catch((err) => showToast(err instanceof Error ? err.message : String(err), 'err'));
-    }
-    return;
-  }
-
-  state.modal = {
-    kind: 'download',
-    relPath: params.relPath,
-    name: params.name,
-    isDir: params.isDir,
-    filename: defaultFilename,
-    destDir: defaultDest,
-    mode: state.prefs.downloadMode || 'path',
-    inlineContent: params.inlineContent,
-    mimeType: params.mimeType,
-    rememberDir: true,
-    skipPrompt: false,
-    browserOpen: false,
-    browsingDir: defaultDest,
-    browserParent: null,
-    browserFolders: [],
-    browserLoading: false,
-    saving: false,
-  };
-  renderOverlay();
-}
-
-async function submitDownloadModal(): Promise<void> {
-  if (state.modal?.kind !== 'download' || state.modal.saving) return;
-  const modal = state.modal;
-  const fnInput = elOverlay.querySelector<HTMLInputElement>('#dl-filename-input');
-  const dirInput = elOverlay.querySelector<HTMLInputElement>('#dl-dir-input');
-  const filename = (fnInput?.value ?? modal.filename).trim() || modal.filename;
-  const destDir = (dirInput?.value ?? modal.destDir).trim() || resolveEffectiveDownloadDir();
-  modal.filename = filename;
-  modal.destDir = destDir;
-  modal.saving = true;
-  renderOverlay();
-
-  try {
-    if (modal.mode === 'browser') {
-      const done = await runBrowserDownload(modal.relPath, {
-        filename,
-        inlineContent: modal.inlineContent,
-        mimeType: modal.mimeType,
-      });
-      if (!done) {
-        modal.saving = false;
-        renderOverlay();
-        return;
+): void {
+  // Call downloadEntry synchronously inside the click gesture so showSaveFilePicker receives user activation.
+  void activeTransport
+    .downloadEntry(state.root, relPath, {
+      filename: opts.filename,
+      inlineContent: opts.inlineContent,
+      mimeType: opts.mimeType,
+      preferSavePicker: true,
+    })
+    .then((res) => {
+      if (res.cancelled) return;
+      if (res.via === 'picker') {
+        showToast(t().toastDownloadedPicker(res.filename), 'ok');
+      } else {
+        showToast(t().toastDownloadedBrowser(res.filename), 'ok');
       }
-      const patch: Partial<UserPrefs> = { downloadMode: 'browser' };
-      if (modal.skipPrompt) patch.downloadAskPath = false;
-      void updatePrefs(patch, false);
-    } else {
-      await runSaveToPathDownload(modal.relPath, destDir, {
-        filename,
-        inlineContent: modal.inlineContent,
-      });
-      const patch: Partial<UserPrefs> = { downloadMode: 'path' };
-      if (modal.rememberDir) patch.downloadDir = destDir;
-      if (modal.skipPrompt) patch.downloadAskPath = false;
-      void updatePrefs(patch, false);
-    }
-    state.modal = null;
-    renderOverlay();
-  } catch (err) {
-    modal.saving = false;
-    renderOverlay();
-    showToast(err instanceof Error ? err.message : String(err), 'err');
-  }
+    })
+    .catch((err) => {
+      showToast(err instanceof Error ? err.message : String(err), 'err');
+    });
 }
 
 function downloadTreeEntry(entry: TreeEntry): void {
-  const isDirtyOpen =
-    state.openFile?.absPath === entry.absPath &&
-    state.dirty &&
-    state.openFile.fileKind === 'text';
-  openDownloadModal({
-    relPath: entry.relPath,
-    name: entry.name,
-    isDir: isDirEntry(entry),
-    inlineContent: isDirtyOpen ? state.editDraft : undefined,
+  const isFolder = isDirEntry(entry);
+  const matchingTab = state.openTabs.find((tab) => tab.absPath === entry.absPath);
+  const isDirtyOpen = Boolean(matchingTab?.dirty && matchingTab.file.fileKind === 'text');
+  const draft = matchingTab?.absPath === state.activeTabPath ? state.editDraft : matchingTab?.editDraft;
+  downloadEntryDirect(entry.relPath, {
+    filename: isFolder ? `${entry.name}.zip` : entry.name,
+    inlineContent: isDirtyOpen ? draft : undefined,
     mimeType: isDirtyOpen ? 'text/plain; charset=utf-8' : undefined,
   });
 }
 
 function downloadOpenFile(file: FileReadResult): void {
   const isDirtyText = state.dirty && (file.fileKind === 'text' || file.ext === '.svg');
-  openDownloadModal({
-    relPath: file.relPath,
-    name: file.name,
-    isDir: false,
+  downloadEntryDirect(file.relPath, {
+    filename: file.name,
     inlineContent: isDirtyText ? state.editDraft : undefined,
     mimeType: isDirtyText
       ? file.ext === '.svg'
@@ -1293,12 +1283,10 @@ function renderAll(): void {
 
 function renderTopbar(): void {
   const msg = t();
-  const isPinned = state.prefs.pinnedRoots.includes(state.root);
 
   const grouped = {
-    pinned: state.workspaces.filter((w) => state.prefs.pinnedRoots.includes(w.path)),
-    projects: state.workspaces.filter((w) => w.source === 'antigravity' && !state.prefs.pinnedRoots.includes(w.path)),
-    recent: state.workspaces.filter((w) => w.source !== 'antigravity' && !state.prefs.pinnedRoots.includes(w.path)),
+    projects: state.workspaces.filter((w) => w.source === 'antigravity'),
+    recent: state.workspaces.filter((w) => w.source !== 'antigravity'),
   };
 
   const renderOpt = (w: WorkspaceItem) =>
@@ -1309,9 +1297,6 @@ function renderTopbar(): void {
   if (state.root && !hasCurrent) {
     const base = state.root.split('/').filter(Boolean).pop() || state.root;
     optionsHtml += `<option value="${escapeHtml(state.root)}" selected>${escapeHtml(base)}</option>`;
-  }
-  if (grouped.pinned.length) {
-    optionsHtml += `<optgroup label="${escapeHtml(msg.workspaceGroupPinned)}">${grouped.pinned.map(renderOpt).join('')}</optgroup>`;
   }
   if (grouped.projects.length) {
     optionsHtml += `<optgroup label="${escapeHtml(msg.workspaceGroupProjects)}">${grouped.projects.map(renderOpt).join('')}</optgroup>`;
@@ -1339,7 +1324,6 @@ function renderTopbar(): void {
       </div>
     </div>
     ${gitPillHtml}
-    <button class="icon-btn${isPinned ? ' pinned' : ''}" data-action="toggle-pin" title="${escapeHtml(isPinned ? msg.unpinRoot : msg.pinRoot)}">${ICONS.pin}</button>
     <button class="icon-btn${state.settingsOpen ? ' active' : ''}" data-action="toggle-settings" title="${escapeHtml(msg.settings)}">${ICONS.sliders}</button>
   `;
 }
@@ -1420,17 +1404,15 @@ function renderTreeRow(row: VisibleRow): string {
   if (entry.linkTarget) titleParts.push(`→ ${entry.linkTarget}`);
   if (entry.kind === 'file') titleParts.push(formatBytes(entry.size));
 
-  const folderCreateBtn = isFolder
+  const rowPrimaryBtn = isFolder
     ? `<button class="row-mini-btn" data-row-act="new-file" title="${escapeHtml(msg.newFile)}">${ICONS.newFile}</button>`
-    : state.canOpenNative
-      ? `<button class="row-mini-btn" data-row-act="native" title="${escapeHtml(msg.openNativeTab)}">${ICONS.external}</button>`
-      : '';
+    : `<button class="row-mini-btn" data-row-act="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>`;
   const downloadTitle = isFolder ? msg.downloadZip : msg.downloadLocal;
 
   const sizeHint = !isFolder && entry.kind === 'file' ? `<span class="row-size">${formatCompactSize(entry.size)}</span>` : '';
 
   return `
-    <div class="${classes.join(' ')}" data-rel="${escapeHtml(entry.relPath)}" data-kind="${entry.kind}" data-isdir="${isFolder ? '1' : '0'}" title="${escapeHtml(titleParts.join(' · '))}">
+    <div class="${classes.join(' ')}" draggable="true" data-rel="${escapeHtml(entry.relPath)}" data-abs="${escapeHtml(entry.absPath)}" data-kind="${entry.kind}" data-isdir="${isFolder ? '1' : '0'}" title="${escapeHtml(titleParts.join(' · '))}">
       <span class="indent-guides">${guides}</span>
       <div class="row-inner">
         ${chevHtml}
@@ -1441,7 +1423,7 @@ function renderTreeRow(row: VisibleRow): string {
         ${gitDecor}
       </div>
       <div class="row-hover-actions">
-        ${folderCreateBtn}
+        ${rowPrimaryBtn}
         <button class="row-mini-btn" data-row-act="download" title="${escapeHtml(downloadTitle)}">${ICONS.download}</button>
         <button class="row-mini-btn" data-row-act="rename" title="${escapeHtml(msg.rename)} (F2)">${ICONS.rename}</button>
         <button class="row-mini-btn danger" data-row-act="delete" title="${escapeHtml(msg.delete)}">${ICONS.trash}</button>
@@ -1669,11 +1651,44 @@ function renderTreePane(): void {
   }
 }
 
+function renderTabsBar(): string {
+  if (state.openTabs.length === 0) return '';
+  const msg = t();
+  const nameCount = new Map<string, number>();
+  for (const tab of state.openTabs) {
+    nameCount.set(tab.name, (nameCount.get(tab.name) ?? 0) + 1);
+  }
+  const items = state.openTabs
+    .map((tab) => {
+      const isActive = tab.absPath === state.activeTabPath;
+      const showDir = (nameCount.get(tab.name) ?? 0) > 1;
+      const dirHint = showDir ? parentOf(tab.relPath) : '';
+      const cls = ['editor-tab'];
+      if (isActive) cls.push('active');
+      if (tab.dirty) cls.push('dirty');
+      if (tab.file.ignored) cls.push('is-ignored');
+      return `
+        <div class="${cls.join(' ')}" draggable="true" data-tab-abs="${escapeHtml(tab.absPath)}" data-tab-rel="${escapeHtml(tab.relPath)}" title="${escapeHtml(tab.relPath)}">
+          ${fileIconHtml(tab.name, tab.ext, 'file')}
+          <span class="tab-name">${escapeHtml(tab.name)}</span>
+          ${dirHint ? `<span class="tab-dir">${escapeHtml(dirHint)}</span>` : ''}
+          <span class="tab-close-slot">
+            <span class="tab-dirty-dot"></span>
+            <button class="tab-close" data-tab-close="${escapeHtml(tab.absPath)}" title="${escapeHtml(msg.closeTab)}">${ICONS.close}</button>
+          </span>
+        </div>
+      `;
+    })
+    .join('');
+  return `<div class="tabs-bar" id="tabs-bar">${items}</div>`;
+}
+
 let lastRenderedViewerKey = '';
 
 function renderViewerPane(): void {
   const msg = t();
   const file = state.openFile;
+  const tabsHtml = renderTabsBar();
 
   // Capture current scroll & editor cursor/focus before re-rendering the same file+mode.
   const nextKey = file ? `${file.absPath}\0${state.viewerMode}` : '';
@@ -1704,22 +1719,21 @@ function renderViewerPane(): void {
 
   if (state.loadingFile) {
     lastRenderedViewerKey = '';
-    elViewerPane.innerHTML = `<div class="empty-state">${escapeHtml(msg.loading)}</div>`;
+    elViewerPane.innerHTML = `${tabsHtml}<div class="empty-state">${escapeHtml(msg.loading)}</div>`;
     return;
   }
 
   if (!file) {
     lastRenderedViewerKey = '';
     elViewerPane.innerHTML = `
+      ${tabsHtml}
       <div class="empty-state">
         <div class="empty-icon">${ICONS.folderOpen}</div>
         <div class="empty-title">${escapeHtml(msg.selectFileHint)}</div>
-        <div class="empty-sub">${escapeHtml(msg.selectFileSub)}</div>
         <div class="kbd-hints">
           <span><kbd>Ctrl/⌘ P</kbd> ${escapeHtml(msg.tabSearch)}</span>
-          <span><kbd>F2</kbd> ${escapeHtml(msg.rename)}</span>
-          <span><kbd>Del</kbd> ${escapeHtml(msg.delete)}</span>
           <span><kbd>Ctrl/⌘ S</kbd> ${escapeHtml(msg.saveBtn)}</span>
+          <span><kbd>F2</kbd> ${escapeHtml(msg.rename)}</span>
         </div>
       </div>
     `;
@@ -1731,6 +1745,7 @@ function renderViewerPane(): void {
   const rootName = state.root.split('/').filter(Boolean).pop() || '/';
   const isMarkdown = file.ext === '.md' || file.ext === '.mdx';
   const isCsv = file.ext === '.csv' || file.ext === '.tsv';
+  const isSvg = file.fileKind === 'image' && file.ext === '.svg' && isFileEditable(file);
   const canEdit = isFileEditable(file);
   const useHighlightOverlay = state.editDraft.split('\n').length <= 3500;
 
@@ -1742,45 +1757,41 @@ function renderViewerPane(): void {
     file.ignored ? `<span class="pill pill-ignored" title="${escapeHtml(ignoreTitle)}">${escapeHtml(msg.ignoredBadge)}</span>` : '',
     file.gitStatus ? `<span class="git-badge gs-${file.gitStatus.kind}">${escapeHtml(file.gitStatus.code)}</span>` : '',
     file.readonly ? `<span class="pill pill-readonly">${escapeHtml(msg.readonlyBadge)}</span>` : '',
-    state.dirty ? `<span class="pill pill-unsaved">● ${escapeHtml(msg.unsavedBadge)}</span>` : '',
   ].join('');
 
-  // Clear segmented mode bar so Edit / View / Preview / Table / Diff are always unmistakable.
+  // Only render format-specific switches (Markdown Preview, CSV Table, SVG Source, Git Diff);
+  // all writable text files are always directly editable with no read-only toggle.
   const segItems: string[] = [];
-  if (canEdit) {
+  if (isSvg) {
     segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode === 'edit' ? ' active' : ''}" data-vact="enter-edit">${ICONS.edit} ${escapeHtml(msg.editBtn)}</button>`,
+      `<button class="mode-seg-btn${state.viewerMode !== 'edit' ? ' active' : ''}" data-vact="svg-preview">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
+      `<button class="mode-seg-btn${state.viewerMode === 'edit' ? ' active' : ''}" data-vact="svg-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
     );
-    segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode === 'code' ? ' active' : ''}" data-vact="exit-edit">${ICONS.eye} ${escapeHtml(file.fileKind === 'image' ? msg.previewMdBtn : msg.viewBtn)}</button>`,
-    );
-  }
-  if (isMarkdown && file.fileKind === 'text') {
-    segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode === 'preview' ? ' active' : ''}" data-vact="toggle-md-preview">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
-    );
-  }
-  if (isCsv && file.fileKind === 'text') {
-    segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode === 'table' ? ' active' : ''}" data-vact="toggle-table-preview">${ICONS.table} ${escapeHtml(msg.tablePreviewBtn)}</button>`,
-    );
-  }
-  if (state.git.isRepo && file.fileKind === 'text') {
-    segItems.push(
-      `<button class="mode-seg-btn${state.viewerMode === 'diff' ? ' active' : ''}" data-vact="toggle-diff">${ICONS.diff} ${escapeHtml(msg.diffBtn)}</button>`,
-    );
+  } else {
+    if (isMarkdown && file.fileKind === 'text') {
+      segItems.push(
+        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'preview' ? ' active' : ''}" data-vact="toggle-md-preview">${ICONS.eye} ${escapeHtml(msg.previewMdBtn)}</button>`,
+      );
+    } else if (isCsv && file.fileKind === 'text') {
+      segItems.push(
+        `<button class="mode-seg-btn${state.viewerMode === 'edit' || state.viewerMode === 'code' ? ' active' : ''}" data-vact="show-source">${ICONS.code} ${escapeHtml(msg.sourceBtn)}</button>`,
+        `<button class="mode-seg-btn${state.viewerMode === 'table' ? ' active' : ''}" data-vact="toggle-table-preview">${ICONS.table} ${escapeHtml(msg.tablePreviewBtn)}</button>`,
+      );
+    }
+    if (state.git.isRepo && file.fileKind === 'text') {
+      segItems.push(
+        `<button class="mode-seg-btn${state.viewerMode === 'diff' ? ' active' : ''}" data-vact="toggle-diff">${ICONS.diff} ${escapeHtml(msg.diffBtn)}</button>`,
+      );
+    }
   }
 
   const modeButtons: string[] = [];
-  if (canEdit && (state.viewerMode === 'edit' || state.dirty)) {
+  if (canEdit && state.dirty) {
     modeButtons.push(
-      `<button class="btn${state.dirty ? ' btn-primary' : ''} btn-xs" data-vact="save" ${state.saving || !state.dirty ? 'disabled' : ''}>${ICONS.save} ${escapeHtml(state.saving ? msg.savingBtn : msg.saveBtn)}</button>`,
+      `<button class="btn btn-primary btn-xs" data-vact="save" ${state.saving ? 'disabled' : ''}>${ICONS.save} ${escapeHtml(state.saving ? msg.savingBtn : msg.saveBtn)}</button>`,
+      `<button class="btn btn-xs" data-vact="revert">${ICONS.undo} ${escapeHtml(msg.revertBtn)}</button>`,
     );
-    if (state.dirty) {
-      modeButtons.push(
-        `<button class="btn btn-xs" data-vact="revert">${ICONS.undo} ${escapeHtml(msg.revertBtn)}</button>`,
-      );
-    }
   }
   if (segItems.length > 0) {
     modeButtons.push(`<div class="mode-seg">${segItems.join('')}</div>`);
@@ -1788,52 +1799,11 @@ function renderViewerPane(): void {
 
   const isAttached = activeTransport.getAttachedPaths().has(file.absPath);
   const toolButtons = `
-    <span class="toolbar-sep"></span>
-    <button class="icon-btn${isAttached ? ' attached' : ''}" data-vact="attach-chat" title="${escapeHtml(isAttached ? msg.detachFromChat : msg.attachToChat)}">${ICONS.send}</button>
+    ${modeButtons.length > 0 ? '<span class="toolbar-sep"></span>' : ''}
+    <button class="icon-btn${isAttached ? ' attached' : ''}" data-vact="attach-chat" title="${escapeHtml(isAttached ? msg.detachFromChat : msg.attachToChat)}">${ICONS.chatAttach}</button>
+    <button class="icon-btn" data-vact="copy-ref" title="${escapeHtml(msg.copyAtPath)}">${ICONS.atSign}</button>
     <button class="icon-btn" data-vact="download" title="${escapeHtml(msg.downloadLocal)}">${ICONS.download}</button>
-    <button class="icon-btn" data-vact="copy-content" title="${escapeHtml(msg.copyContent)}">${ICONS.copy}</button>
     ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" title="${escapeHtml(msg.openNativeTab)}">${ICONS.external}</button>` : ''}
-  `;
-
-  // Rich File Metadata Ribbon (Linguist color dot + lines/size/EOL + explicit edit-state hint)
-  const langLabel = getLanguageDisplayName(file.ext, file.name);
-  const langColor = getLanguageAccentColor(file.ext, file.name);
-  const liveLines =
-    file.fileKind === 'text' || file.ext === '.svg'
-      ? state.viewerMode === 'edit'
-        ? state.editDraft
-          ? state.editDraft.split('\n').length
-          : 0
-        : file.lineCount ?? 0
-      : null;
-
-  let editHintCls = 'meta-hint';
-  let editHintText = '';
-  if (file.truncated) {
-    editHintText = msg.metaTruncatedHint;
-  } else if (state.dirty) {
-    editHintCls = 'meta-hint is-dirty';
-    editHintText = msg.metaUnsavedHint;
-  } else if (state.viewerMode === 'edit' && canEdit) {
-    editHintCls = 'meta-hint is-edit';
-    editHintText = msg.metaEditingHint;
-  } else if (canEdit) {
-    editHintText = msg.metaReadonlyHint;
-  }
-
-  const metaRibbonHtml = `
-    <div class="viewer-meta-bar">
-      <div class="meta-left">
-        <span class="lang-chip"><span class="lang-dot" style="background:${langColor}"></span>${escapeHtml(file.fileKind === 'image' ? (file.mimeType || 'Image') : langLabel)}</span>
-        ${liveLines !== null ? `<span class="meta-sep">·</span><span id="meta-line-count">${escapeHtml(msg.statusLines(liveLines))}</span>` : ''}
-        <span class="meta-sep">·</span>
-        <span>${formatBytes(file.size)}</span>
-        ${file.eol ? `<span class="meta-sep">·</span><span>UTF-8 · ${file.eol}</span>` : ''}
-      </div>
-      <div class="meta-right">
-        ${editHintText ? `<span class="${editHintCls}" id="meta-edit-hint"><span class="meta-hint-dot"></span><span id="meta-edit-text">${escapeHtml(editHintText)}</span></span>` : ''}
-      </div>
-    </div>
   `;
 
   let noticeHtml = '';
@@ -1882,18 +1852,6 @@ function renderViewerPane(): void {
         <div class="image-frame${bgCls}"><img id="preview-img" src="${escapeHtml(file.dataUri || '')}" alt="${escapeHtml(file.name)}" /></div>
       </div>
     `;
-  } else if (state.viewerMode === 'edit' && canEdit) {
-    const highlightHtml = useHighlightOverlay
-      ? renderEditorHighlightHtml(state.editDraft, file.ext, file.name, state.highlightLine)
-      : '';
-    bodyHtml = `
-      <div class="editor-shell">
-        <div class="editor-stage">
-          ${useHighlightOverlay ? `<pre class="editor-highlight" id="editor-highlight" aria-hidden="true">${highlightHtml}</pre>` : ''}
-          <textarea class="editor-textarea${useHighlightOverlay ? '' : ' plain-fallback'}" id="editor-textarea" spellcheck="false" autocomplete="off" autocapitalize="off">${escapeHtml(state.editDraft)}</textarea>
-        </div>
-      </div>
-    `;
   } else if (state.viewerMode === 'preview' && isMarkdown) {
     bodyHtml = `<div class="viewer-body">${renderMarkdownPreview(state.editDraft)}</div>`;
   } else if (state.viewerMode === 'table' && isCsv) {
@@ -1906,11 +1864,23 @@ function renderViewerPane(): void {
     } else {
       bodyHtml = `<div class="code-view">${renderDiffHtml(state.diffData.diff)}</div>`;
     }
+  } else if (canEdit) {
+    const highlightHtml = useHighlightOverlay
+      ? renderEditorHighlightHtml(state.editDraft, file.ext, file.name, state.highlightLine)
+      : '';
+    bodyHtml = `
+      <div class="editor-shell">
+        <div class="editor-stage">
+          ${useHighlightOverlay ? `<pre class="editor-highlight" id="editor-highlight" aria-hidden="true">${highlightHtml}</pre>` : ''}
+          <textarea class="editor-textarea${useHighlightOverlay ? '' : ' plain-fallback'}" id="editor-textarea" spellcheck="false" autocomplete="off" autocapitalize="off">${escapeHtml(state.editDraft)}</textarea>
+        </div>
+      </div>
+    `;
   } else {
-    bodyHtml = `<div class="code-view">${renderHighlightedCode(state.dirty ? state.editDraft : (file.content ?? ''), file.ext, file.name, state.highlightLine)}</div>`;
+    bodyHtml = `<div class="code-view">${renderHighlightedCode(file.content ?? '', file.ext, file.name, state.highlightLine)}</div>`;
   }
 
-  // Clickable parent path breadcrumbs with file icon.
+  // Clickable parent path breadcrumbs; filename is draggable into Gemini chat.
   const crumbParts: string[] = [
     `<button class="crumb-btn" data-crumb-dir="" title="${escapeHtml(state.root)}">${escapeHtml(rootName)}</button>`,
   ];
@@ -1922,14 +1892,14 @@ function renderViewerPane(): void {
     );
   }
   crumbParts.push(
-    `<span class="crumb-sep">/</span><span class="crumb-file${file.ignored ? ' is-ignored' : ''}">${escapeHtml(file.name)}</span>`,
+    `<span class="crumb-sep">/</span><span class="crumb-file${file.ignored ? ' is-ignored' : ''}" draggable="true" data-drag-abs="${escapeHtml(file.absPath)}" data-drag-rel="${escapeHtml(file.relPath)}">${escapeHtml(file.name)}</span>`,
   );
 
   elViewerPane.innerHTML = `
+    ${tabsHtml}
     <div class="viewer-header">
       <div class="viewer-title-group">
         <button class="icon-btn back-btn" data-vact="back-tree" title="${escapeHtml(msg.backToTree)}">${ICONS.back}</button>
-        ${fileIconHtml(file.name, file.ext, 'file')}
         <div class="breadcrumb" title="${escapeHtml(file.absPath)}">
           ${crumbParts.join('')}
         </div>
@@ -1940,7 +1910,6 @@ function renderViewerPane(): void {
         ${toolButtons}
       </div>
     </div>
-    ${metaRibbonHtml}
     ${noticeHtml}
     ${bodyHtml}
   `;
@@ -1959,7 +1928,8 @@ function renderViewerPane(): void {
     else previewImg.addEventListener('load', updateDims, { once: true });
   }
 
-  if (state.viewerMode === 'edit' && canEdit) {
+  const isEditorMounted = canEdit && state.viewerMode !== 'preview' && state.viewerMode !== 'table' && state.viewerMode !== 'diff' && !(file.fileKind === 'image' && state.viewerMode !== 'edit');
+  if (isEditorMounted) {
     bindEditorEvents(useHighlightOverlay);
     if (savedEditorState) {
       const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
@@ -2031,44 +2001,36 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     state.editDraft = ta.value;
     state.highlightLine = undefined;
     state.dirty = state.editDraft !== (state.openFile?.content ?? '');
-    const metaLines = elViewerPane.querySelector<HTMLSpanElement>('#meta-line-count');
-    if (metaLines) {
-      metaLines.textContent = t().statusLines(state.editDraft ? state.editDraft.split('\n').length : 0);
+    const activeTab = getActiveTab();
+    if (activeTab) {
+      activeTab.editDraft = state.editDraft;
+      activeTab.dirty = state.dirty;
     }
     updateHighlight();
     syncCursor();
     if (prevDirty !== state.dirty) {
-      const saveBtn = elViewerPane.querySelector<HTMLButtonElement>('[data-vact="save"]');
-      if (saveBtn) {
-        saveBtn.disabled = !state.dirty || state.saving;
-        saveBtn.classList.toggle('btn-primary', state.dirty);
-      }
-      const toolbar = elViewerPane.querySelector('.viewer-toolbar');
-      const existingRevert = toolbar?.querySelector<HTMLButtonElement>('[data-vact="revert"]');
-      if (state.dirty && !existingRevert && saveBtn) {
-        const rev = document.createElement('button');
-        rev.className = 'btn btn-xs';
-        rev.dataset.vact = 'revert';
-        rev.innerHTML = `${ICONS.undo} ${escapeHtml(t().revertBtn)}`;
-        saveBtn.insertAdjacentElement('afterend', rev);
-      } else if (!state.dirty && existingRevert) {
-        existingRevert.remove();
-      }
-      const titleGroup = elViewerPane.querySelector('.viewer-title-group');
-      const existingPill = titleGroup?.querySelector('.pill-unsaved');
-      if (state.dirty && !existingPill && titleGroup) {
-        const pill = document.createElement('span');
-        pill.className = 'pill pill-unsaved';
-        pill.textContent = `● ${t().unsavedBadge}`;
-        titleGroup.appendChild(pill);
-      } else if (!state.dirty && existingPill) {
-        existingPill.remove();
-      }
-      const hintWrap = elViewerPane.querySelector<HTMLSpanElement>('#meta-edit-hint');
-      const hintText = elViewerPane.querySelector<HTMLSpanElement>('#meta-edit-text');
-      if (hintWrap && hintText) {
-        hintWrap.className = state.dirty ? 'meta-hint is-dirty' : 'meta-hint is-edit';
-        hintText.textContent = state.dirty ? t().metaUnsavedHint : t().metaEditingHint;
+      elViewerPane.querySelector<HTMLElement>('.editor-tab.active')?.classList.toggle('dirty', state.dirty);
+      const toolbar = elViewerPane.querySelector<HTMLElement>('.viewer-toolbar');
+      if (toolbar) {
+        const existingSave = toolbar.querySelector<HTMLButtonElement>('[data-vact="save"]');
+        const existingRevert = toolbar.querySelector<HTMLButtonElement>('[data-vact="revert"]');
+        if (state.dirty) {
+          if (!existingSave) {
+            const saveEl = document.createElement('button');
+            saveEl.className = 'btn btn-primary btn-xs';
+            saveEl.dataset.vact = 'save';
+            saveEl.innerHTML = `${ICONS.save} ${escapeHtml(t().saveBtn)}`;
+            const revEl = document.createElement('button');
+            revEl.className = 'btn btn-xs';
+            revEl.dataset.vact = 'revert';
+            revEl.innerHTML = `${ICONS.undo} ${escapeHtml(t().revertBtn)}`;
+            toolbar.prepend(revEl);
+            toolbar.prepend(saveEl);
+          }
+        } else {
+          existingSave?.remove();
+          existingRevert?.remove();
+        }
       }
     }
   });
@@ -2122,14 +2084,16 @@ function renderStatusbar(): void {
 
   const rightItems: string[] = [];
   if (state.openFile) {
+    const langColor = getLanguageAccentColor(state.openFile.ext, state.openFile.name);
+    const langName = state.openFile.fileKind === 'image' ? (state.openFile.mimeType || 'Image') : getLanguageDisplayName(state.openFile.ext, state.openFile.name);
     rightItems.push(
-      `<span class="status-item">${escapeHtml(getLanguageDisplayName(state.openFile.ext, state.openFile.name))}</span>`,
+      `<span class="status-item"><span class="lang-dot" style="background:${langColor}"></span>${escapeHtml(langName)}</span>`,
     );
-    if (state.viewerMode === 'edit') {
+    if (state.viewerMode === 'edit' && isFileEditable(state.openFile)) {
       rightItems.push(`<span class="status-item">${escapeHtml(msg.statusCursor(state.cursorLine, state.cursorCol))}</span>`);
     }
     if (state.openFile.lineCount !== undefined) {
-      const liveLines = state.viewerMode === 'edit' ? (state.editDraft ? state.editDraft.split('\n').length : 0) : state.openFile.lineCount;
+      const liveLines = isFileEditable(state.openFile) ? (state.editDraft ? state.editDraft.split('\n').length : 0) : state.openFile.lineCount;
       rightItems.push(`<span class="status-item">${escapeHtml(msg.statusLines(liveLines))}</span>`);
     }
     if (state.openFile.eol) {
@@ -2245,52 +2209,59 @@ function renderOverlay(): void {
             </div>
           </div>
         </div>
-        <div class="pop-section">
-          <div class="pop-title">${escapeHtml(msg.downloadSettingsTitle)}</div>
-          <div class="pop-row"><label><span>${escapeHtml(msg.downloadAskPathLabel)}</span><input type="checkbox" data-pref-bool="downloadAskPath" ${p.downloadAskPath ? 'checked' : ''} /></label></div>
-          <div style="font-size:11px;color:var(--txt-2)">${escapeHtml(msg.downloadDefaultModeLabel)}</div>
-          <div class="seg-group" style="grid-template-columns:1fr 1fr">
-            <button class="seg-btn${p.downloadMode === 'path' ? ' active' : ''}" data-pref-dl-mode="path">${escapeHtml(msg.downloadModePath)}</button>
-            <button class="seg-btn${p.downloadMode === 'browser' ? ' active' : ''}" data-pref-dl-mode="browser">${escapeHtml(msg.downloadModeBrowser)}</button>
-          </div>
-          <div style="font-size:11px;color:var(--txt-2)">${escapeHtml(msg.downloadDefaultDirLabel)}</div>
-          <input class="modal-input" id="pref-download-dir" type="text" value="${escapeHtml(p.downloadDir || state.downloadDefaults.defaultDir)}" placeholder="~/Downloads" spellcheck="false" />
-        </div>
       </div>
     `);
   }
 
   if (state.contextMenu) {
-    const { x, y, entry } = state.contextMenu;
-    const isFolder = isDirEntry(entry);
-    const isEntryAttached = !isFolder && activeTransport.getAttachedPaths().has(entry.absPath);
-    const left = Math.min(x, Math.max(8, window.innerWidth - 220));
-    const top = Math.min(y, Math.max(8, window.innerHeight - 360));
-    parts.push(`
-      <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
-        ${
-          !isFolder
-            ? `<button class="ctx-item" data-ctx="open"><span class="ctx-left">${ICONS.eye} ${escapeHtml(msg.viewBtn)}</span></button>
-               <button class="ctx-item" data-ctx="edit"><span class="ctx-left">${ICONS.edit} ${escapeHtml(msg.editBtn)}</span></button>
-               ${state.canOpenNative ? `<button class="ctx-item" data-ctx="native"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</span></button>` : ''}
-               <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.send} ${escapeHtml(msg.attachToChat)}</span></button>
-               <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadLocal)}</span></button>
-               <div class="ctx-sep"></div>`
-            : `<button class="ctx-item" data-ctx="new-file"><span class="ctx-left">${ICONS.newFile} ${escapeHtml(msg.newFile)}</span></button>
-               <button class="ctx-item" data-ctx="new-folder"><span class="ctx-left">${ICONS.newFolder} ${escapeHtml(msg.newFolder)}</span></button>
-               <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadZip)}</span></button>
-               <div class="ctx-sep"></div>`
-        }
-        <button class="ctx-item" data-ctx="rename"><span class="ctx-left">${ICONS.rename} ${escapeHtml(msg.rename)}</span><span class="ctx-key">F2</span></button>
-        <button class="ctx-item" data-ctx="move"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.move)}</span></button>
-        <button class="ctx-item" data-ctx="duplicate"><span class="ctx-left">${ICONS.duplicate} ${escapeHtml(msg.duplicate)}</span></button>
-        <div class="ctx-sep"></div>
-        <button class="ctx-item" data-ctx="copy-rel"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyRelPath)}</span></button>
-        <button class="ctx-item" data-ctx="copy-abs"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyPath)}</span></button>
-        <div class="ctx-sep"></div>
-        <button class="ctx-item danger" data-ctx="delete"><span class="ctx-left">${ICONS.trash} ${escapeHtml(msg.delete)}</span><span class="ctx-key">Del</span></button>
-      </div>
-    `);
+    const left = Math.min(state.contextMenu.x, Math.max(8, window.innerWidth - 220));
+    const top = Math.min(state.contextMenu.y, Math.max(8, window.innerHeight - 360));
+    if (state.contextMenu.kind === 'tab') {
+      const targetTab = state.openTabs.find((x) => x.absPath === (state.contextMenu as { absPath: string }).absPath);
+      if (targetTab) {
+        const isTabAttached = activeTransport.getAttachedPaths().has(targetTab.absPath);
+        parts.push(`
+          <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
+            <button class="ctx-item" data-tab-ctx="close"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.closeTab)}</span></button>
+            <button class="ctx-item" data-tab-ctx="close-others"><span class="ctx-left">${escapeHtml(msg.closeOtherTabs)}</span></button>
+            <button class="ctx-item" data-tab-ctx="close-right"><span class="ctx-left">${escapeHtml(msg.closeTabsRight)}</span></button>
+            <button class="ctx-item" data-tab-ctx="close-all"><span class="ctx-left">${escapeHtml(msg.closeAllTabs)}</span></button>
+            <div class="ctx-sep"></div>
+            <button class="ctx-item${isTabAttached ? ' active' : ''}" data-tab-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isTabAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+            <button class="ctx-item" data-tab-ctx="copy-rel"><span class="ctx-left">${ICONS.atSign} ${escapeHtml(msg.copyRelPath)}</span></button>
+            <button class="ctx-item" data-tab-ctx="copy-abs"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyPath)}</span></button>
+          </div>
+        `);
+      }
+    } else {
+      const { entry } = state.contextMenu;
+      const isFolder = isDirEntry(entry);
+      const isEntryAttached = activeTransport.getAttachedPaths().has(entry.absPath);
+      parts.push(`
+        <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
+          ${
+            !isFolder
+              ? `${state.canOpenNative ? `<button class="ctx-item" data-ctx="native"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</span></button>` : ''}
+                 <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadLocal)}</span></button>
+                 <div class="ctx-sep"></div>`
+              : `<button class="ctx-item" data-ctx="new-file"><span class="ctx-left">${ICONS.newFile} ${escapeHtml(msg.newFile)}</span></button>
+                 <button class="ctx-item" data-ctx="new-folder"><span class="ctx-left">${ICONS.newFolder} ${escapeHtml(msg.newFolder)}</span></button>
+                 <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadZip)}</span></button>
+                 <div class="ctx-sep"></div>`
+          }
+          <button class="ctx-item" data-ctx="rename"><span class="ctx-left">${ICONS.rename} ${escapeHtml(msg.rename)}</span><span class="ctx-key">F2</span></button>
+          <button class="ctx-item" data-ctx="move"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.move)}</span></button>
+          <button class="ctx-item" data-ctx="duplicate"><span class="ctx-left">${ICONS.duplicate} ${escapeHtml(msg.duplicate)}</span></button>
+          <div class="ctx-sep"></div>
+          <button class="ctx-item" data-ctx="copy-rel"><span class="ctx-left">${ICONS.atSign} ${escapeHtml(msg.copyRelPath)}</span></button>
+          <button class="ctx-item" data-ctx="copy-abs"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyPath)}</span></button>
+          <div class="ctx-sep"></div>
+          <button class="ctx-item danger" data-ctx="delete"><span class="ctx-left">${ICONS.trash} ${escapeHtml(msg.delete)}</span><span class="ctx-key">Del</span></button>
+        </div>
+      `);
+    }
   }
 
   if (state.modal) {
@@ -2331,7 +2302,7 @@ function renderOverlay(): void {
         <div class="modal-backdrop" data-modal-close="1">
           <div class="modal-card">
             <div class="modal-title">${escapeHtml(msg.unsavedModalTitle)}</div>
-            <div class="modal-body">${escapeHtml(msg.unsavedModalBody(state.openFile?.name || ''))}</div>
+            <div class="modal-body">${escapeHtml(msg.unsavedModalBody(state.modal.fileName || state.openFile?.name || ''))}</div>
             <div class="modal-actions">
               <button class="btn" data-modal-act="cancel">${escapeHtml(msg.cancel)}</button>
               <button class="btn btn-danger" data-modal-act="confirm-discard">${escapeHtml(msg.discardChanges)}</button>
@@ -2354,104 +2325,6 @@ function renderOverlay(): void {
           </div>
         </div>
       `);
-    } else if (state.modal.kind === 'download') {
-      const m = state.modal;
-      const quickChips = [
-        ...state.downloadDefaults.quickDirs,
-        ...(state.root ? [{ label: 'Workspace', path: state.root }] : []),
-      ]
-        .map(
-          (q) =>
-            `<button class="chip-toggle${m.destDir === q.path ? ' active' : ''}" data-dl-quick="${escapeHtml(q.path)}" title="${escapeHtml(q.path)}">${escapeHtml(q.label)}</button>`,
-        )
-        .join('');
-
-      const folderBrowserHtml = m.browserOpen
-        ? `
-          <div class="dl-folder-browser">
-            <div class="dl-folder-bar">
-              <button class="btn btn-xs" data-dl-up="1" ${m.browserParent ? '' : 'disabled'}>${ICONS.up}</button>
-              <span class="dl-folder-path" title="${escapeHtml(m.browsingDir)}">${escapeHtml(m.browsingDir)}</span>
-            </div>
-            <div class="dl-folder-list">
-              ${
-                m.browserLoading
-                  ? `<div style="padding:10px;text-align:center;color:var(--txt-3);font-size:11.5px">${escapeHtml(msg.loading)}</div>`
-                  : m.browserFolders.length === 0
-                    ? `<div style="padding:10px;text-align:center;color:var(--txt-3);font-size:11.5px">${escapeHtml(msg.emptyDir)}</div>`
-                    : m.browserFolders
-                        .map(
-                          (f) =>
-                            `<button class="dl-folder-item" data-dl-enter="${escapeHtml(f.path)}">${ICONS.folderClosed}<span>${escapeHtml(f.name)}</span></button>`,
-                        )
-                        .join('')
-              }
-            </div>
-          </div>
-        `
-        : '';
-
-      parts.push(`
-        <div class="modal-backdrop" data-modal-close="1">
-          <div class="modal-card modal-wide">
-            <div class="modal-title">${escapeHtml(msg.downloadModalTitle)}</div>
-            <div class="seg-group" style="grid-template-columns:1fr 1fr">
-              <button class="seg-btn${m.mode === 'path' ? ' active' : ''}" data-dl-mode="path">${escapeHtml(msg.downloadModePath)}</button>
-              <button class="seg-btn${m.mode === 'browser' ? ' active' : ''}" data-dl-mode="browser">${escapeHtml(msg.downloadModeBrowser)}</button>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="dl-filename-input">${escapeHtml(msg.downloadFilenameLabel)}</label>
-              <input class="modal-input" id="dl-filename-input" type="text" value="${escapeHtml(m.filename)}" spellcheck="false" />
-            </div>
-            ${
-              m.mode === 'path'
-                ? `
-              <div class="field-group">
-                <label class="field-label" for="dl-dir-input">${escapeHtml(msg.downloadDestDirLabel)}</label>
-                <div class="input-row">
-                  <input class="modal-input" id="dl-dir-input" type="text" value="${escapeHtml(m.destDir)}" placeholder="~/Downloads" spellcheck="false" />
-                  <button class="btn" data-dl-toggle-browse="1">${escapeHtml(m.browserOpen ? msg.downloadHideBrowseBtn : msg.downloadBrowseBtn)}</button>
-                </div>
-                <div class="quick-chips">${quickChips}</div>
-                ${folderBrowserHtml}
-              </div>
-              <label class="dl-check-row"><input type="checkbox" id="dl-remember-dir" ${m.rememberDir ? 'checked' : ''} /><span>${escapeHtml(msg.downloadRememberDir)}</span></label>
-            `
-                : `<div class="dl-hint">${escapeHtml(msg.downloadBrowserHint)}</div>`
-            }
-            <label class="dl-check-row"><input type="checkbox" id="dl-skip-prompt" ${m.skipPrompt ? 'checked' : ''} /><span>${escapeHtml(msg.downloadSkipPrompt)}</span></label>
-            <div class="modal-actions">
-              <button class="btn" data-modal-act="cancel">${escapeHtml(msg.cancel)}</button>
-              <button class="btn btn-primary" data-modal-act="confirm-download" ${m.saving ? 'disabled' : ''}>${ICONS.download} ${escapeHtml(m.saving ? msg.savingBtn : m.mode === 'path' ? msg.downloadConfirmSavePath : msg.downloadConfirmBrowser)}</button>
-            </div>
-          </div>
-        </div>
-      `);
-    } else if (state.modal.kind === 'chat') {
-      const m = state.modal;
-      const isAttached = activeTransport.getAttachedPaths().has(m.payload.absPath);
-      const selBadge = m.payload.lineRange
-        ? `<span class="pill pill-unsaved">${escapeHtml(msg.chatModalSelectionBadge(m.payload.lineRange[0], m.payload.lineRange[1]))}</span>`
-        : '';
-      parts.push(`
-        <div class="modal-backdrop" data-modal-close="1">
-          <div class="modal-card modal-wide">
-            <div class="modal-title">${escapeHtml(msg.chatModalTitle)}</div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span class="chat-file-pill" title="${escapeHtml(m.payload.absPath)}">${fileIconHtml(m.payload.name, m.payload.name.includes('.') ? m.payload.name.slice(m.payload.name.lastIndexOf('.')).toLowerCase() : '', 'file')} ${escapeHtml(m.payload.relPath)}</span>
-              ${selBadge}
-            </div>
-            ${m.payload.selection ? `<pre class="chat-sel-preview">${escapeHtml(m.payload.selection.slice(0, 600))}</pre>` : ''}
-            <textarea class="chat-modal-textarea" id="chat-modal-prompt" placeholder="${escapeHtml(msg.chatModalPromptPlaceholder)}">${escapeHtml(m.prompt)}</textarea>
-            <div class="modal-actions">
-              <button class="btn" data-modal-act="cancel">${escapeHtml(msg.cancel)}</button>
-              <button class="btn" data-modal-act="chat-copy-ref">${ICONS.copy} ${escapeHtml(msg.chatModalCopyRef)}</button>
-              ${state.canUpdateContext ? `<button class="btn" data-modal-act="chat-attach">${ICONS.chatAttach} ${escapeHtml(isAttached ? msg.detachFromChat : msg.chatModalAttachChip)}</button>` : ''}
-              <button class="btn btn-primary" data-modal-act="chat-send" ${m.sending ? 'disabled' : ''}>${ICONS.send} ${escapeHtml(m.sending ? msg.chatModalSending : msg.chatModalSendPrimary)}</button>
-            </div>
-          </div>
-        </div>
-      `);
     }
   }
 
@@ -2461,10 +2334,6 @@ function renderOverlay(): void {
       const inp = elOverlay.querySelector<HTMLInputElement>('#move-modal-input');
       inp?.focus();
       inp?.select();
-    });
-  } else if (state.modal?.kind === 'chat') {
-    requestAnimationFrame(() => {
-      elOverlay.querySelector<HTMLTextAreaElement>('#chat-modal-prompt')?.focus();
     });
   }
 }
@@ -2548,20 +2417,16 @@ function mountShell(): void {
     if (act === 'parent-dir' && state.root) {
       const parent = state.root.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/';
       if (parent !== state.root) void switchRoot(parent);
-    } else if (act === 'toggle-pin') {
-      void togglePinCurrentRoot();
     } else if (act === 'toggle-settings') {
       state.settingsOpen = !state.settingsOpen;
       state.contextMenu = null;
       renderTopbar();
       renderOverlay();
     } else if (act === 'open-changes') {
-      guardUnsaved(() => {
-        state.paneTab = 'changes';
-        state.showViewerInCompact = false;
-        syncCompactClass();
-        void loadChangedFiles(true);
-      });
+      state.paneTab = 'changes';
+      state.showViewerInCompact = false;
+      syncCompactClass();
+      void loadChangedFiles(true);
     }
   });
 
@@ -2652,7 +2517,7 @@ function mountShell(): void {
       if (!entry) return;
       const act = rowActBtn.dataset.rowAct;
       if (act === 'new-file') startCreateInTarget('file', entry.relPath);
-      else if (act === 'native') void openInNativeTab(entry.absPath);
+      else if (act === 'attach-chat') attachEntryToChat(entry);
       else if (act === 'download') downloadTreeEntry(entry);
       else if (act === 'rename') startRename(entry);
       else if (act === 'delete') {
@@ -2693,9 +2558,20 @@ function mountShell(): void {
     if (!entry) return;
     state.selectedPath = entry.relPath;
     state.settingsOpen = false;
-    state.contextMenu = { x: ev.clientX, y: ev.clientY, entry };
+    state.contextMenu = { kind: 'tree', x: ev.clientX, y: ev.clientY, entry };
     renderTreePane();
     renderOverlay();
+  });
+
+  // Drag any tree file or folder directly into the Gemini chat composer.
+  elTreePane.addEventListener('dragstart', (ev) => {
+    const treeRow = (ev.target as HTMLElement).closest<HTMLElement>('.tree-row[data-abs]');
+    if (!treeRow?.dataset.abs || !ev.dataTransfer) return;
+    const absPath = treeRow.dataset.abs;
+    const relPath = treeRow.dataset.rel || absPath;
+    ev.dataTransfer.effectAllowed = 'copy';
+    ev.dataTransfer.setData('text/uri-list', pathToFileUri(absPath));
+    ev.dataTransfer.setData('text/plain', `@${relPath}`);
   });
 
   // Tree filter, search, and inline input events
@@ -2796,24 +2672,79 @@ function mountShell(): void {
     true,
   );
 
-  // Preserve text selection inside the viewer/editor when clicking Attach to Chat.
+  // Preserve text selection inside the editor when clicking context attach or copy @path.
   elViewerPane.addEventListener('mousedown', (ev) => {
     const target = ev.target as HTMLElement;
-    if (target.closest('[data-vact="attach-chat"]')) {
+    if (target.closest('[data-vact="attach-chat"], [data-vact="copy-ref"]')) {
       ev.preventDefault();
     }
   });
 
-  // Viewer actions & clickable breadcrumb directory navigation
+  // Middle-click on any VS Code editor tab closes it.
+  elViewerPane.addEventListener('auxclick', (ev) => {
+    if (ev.button !== 1) return;
+    const tabEl = (ev.target as HTMLElement).closest<HTMLElement>('.editor-tab[data-tab-abs]');
+    if (!tabEl?.dataset.tabAbs) return;
+    ev.preventDefault();
+    closeTab(tabEl.dataset.tabAbs);
+  });
+
+  // Right-click on a tab opens the VS Code tab context menu.
+  elViewerPane.addEventListener('contextmenu', (ev) => {
+    const tabEl = (ev.target as HTMLElement).closest<HTMLElement>('.editor-tab[data-tab-abs]');
+    if (!tabEl?.dataset.tabAbs) return;
+    ev.preventDefault();
+    state.settingsOpen = false;
+    state.contextMenu = { kind: 'tab', x: ev.clientX, y: ev.clientY, absPath: tabEl.dataset.tabAbs };
+    renderOverlay();
+  });
+
+  // Horizontal mouse-wheel scrolling on the tabs bar.
+  elViewerPane.addEventListener(
+    'wheel',
+    (ev) => {
+      const bar = (ev.target as HTMLElement).closest<HTMLElement>('#tabs-bar');
+      if (!bar || Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+      bar.scrollLeft += ev.deltaY;
+      ev.preventDefault();
+    },
+    { passive: false },
+  );
+
+  // Drag an open tab or breadcrumb filename directly into Gemini chat.
+  elViewerPane.addEventListener('dragstart', (ev) => {
+    const target = ev.target as HTMLElement;
+    const el = target.closest<HTMLElement>('[data-tab-abs], [data-drag-abs]');
+    if (!el || !ev.dataTransfer) return;
+    const absPath = el.dataset.tabAbs || el.dataset.dragAbs || '';
+    const relPath = el.dataset.tabRel || el.dataset.dragRel || absPath;
+    if (!absPath) return;
+    ev.dataTransfer.effectAllowed = 'copy';
+    ev.dataTransfer.setData('text/uri-list', pathToFileUri(absPath));
+    ev.dataTransfer.setData('text/plain', `@${relPath}`);
+  });
+
+  // Viewer actions, editor tabs, and clickable breadcrumb navigation
   elViewerPane.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
 
+    const closeTabBtn = target.closest<HTMLElement>('[data-tab-close]');
+    if (closeTabBtn?.dataset.tabClose) {
+      ev.stopPropagation();
+      closeTab(closeTabBtn.dataset.tabClose);
+      return;
+    }
+
+    const tabEl = target.closest<HTMLElement>('.editor-tab[data-tab-abs]');
+    if (tabEl?.dataset.tabAbs) {
+      activateTab(tabEl.dataset.tabAbs);
+      return;
+    }
+
     const crumbBtn = target.closest<HTMLElement>('[data-crumb-dir]');
     if (crumbBtn) {
-      const targetDir = crumbBtn.dataset.crumbDir ?? '';
-      guardUnsaved(() => {
-        void navigateToTreeDir(targetDir);
-      });
+      snapshotActiveTab();
+      void navigateToTreeDir(crumbBtn.dataset.crumbDir ?? '');
       return;
     }
 
@@ -2829,23 +2760,22 @@ function mountShell(): void {
     const act = btn.dataset.vact;
     const file = state.openFile;
     if (act === 'back-tree') {
-      guardUnsaved(() => {
-        const parentDir = file ? parentOf(file.relPath) : '';
-        void navigateToTreeDir(parentDir);
-      });
+      snapshotActiveTab();
+      const parentDir = file ? parentOf(file.relPath) : '';
+      void navigateToTreeDir(parentDir);
       return;
     }
     if (!file) return;
-    if (act === 'enter-edit') {
-      if (state.viewerMode !== 'edit') {
-        if (!state.dirty) state.editDraft = file.content ?? '';
-        state.viewerMode = 'edit';
-        renderViewerPane();
-        renderStatusbar();
-      }
-      requestAnimationFrame(() => elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea')?.focus());
-    } else if (act === 'exit-edit') {
+    if (act === 'show-source' || act === 'svg-source') {
+      state.viewerMode = isFileEditable(file) ? 'edit' : 'code';
+      const activeTab = getActiveTab();
+      if (activeTab) activeTab.viewerMode = state.viewerMode;
+      renderViewerPane();
+      renderStatusbar();
+    } else if (act === 'svg-preview') {
       state.viewerMode = 'code';
+      const activeTab = getActiveTab();
+      if (activeTab) activeTab.viewerMode = 'code';
       renderViewerPane();
       renderStatusbar();
     } else if (act === 'save') {
@@ -2853,31 +2783,42 @@ function mountShell(): void {
     } else if (act === 'revert') {
       state.editDraft = file.content ?? '';
       state.dirty = false;
+      const activeTab = getActiveTab();
+      if (activeTab) {
+        activeTab.editDraft = state.editDraft;
+        activeTab.dirty = false;
+      }
       renderViewerPane();
       renderStatusbar();
     } else if (act === 'toggle-md-preview') {
       state.viewerMode = state.viewerMode === 'preview' ? (isFileEditable(file) ? 'edit' : 'code') : 'preview';
+      const activeTab = getActiveTab();
+      if (activeTab) activeTab.viewerMode = state.viewerMode;
       renderViewerPane();
     } else if (act === 'toggle-table-preview') {
       state.viewerMode = state.viewerMode === 'table' ? (isFileEditable(file) ? 'edit' : 'code') : 'table';
+      const activeTab = getActiveTab();
+      if (activeTab) activeTab.viewerMode = state.viewerMode;
       renderViewerPane();
     } else if (act === 'toggle-diff') {
       if (state.viewerMode === 'diff') {
         state.viewerMode = isFileEditable(file) ? 'edit' : 'code';
+        const activeTab = getActiveTab();
+        if (activeTab) activeTab.viewerMode = state.viewerMode;
         renderViewerPane();
       } else {
         void loadCurrentDiff();
       }
-    } else if (act === 'copy-content') {
-      void copyText(state.viewerMode === 'edit' ? state.editDraft : file.content ?? '');
+    } else if (act === 'copy-ref') {
+      copyFileAtRef(file);
     } else if (act === 'download') {
       downloadOpenFile(file);
     } else if (act === 'attach-chat') {
-      openChatModalForFile(file);
+      attachFileToChat(file);
     } else if (act === 'open-native') {
       void openInNativeTab(file.absPath);
     } else if (act === 'load-full') {
-      void openFileRel(file.relPath, { maxBytes: 2 * 1024 * 1024 });
+      void openFileRel(file.relPath, { maxBytes: 2 * 1024 * 1024, forceReload: true });
     }
   });
 
@@ -2926,67 +2867,33 @@ function mountShell(): void {
       return;
     }
 
-    const prefDlModeBtn = target.closest<HTMLElement>('[data-pref-dl-mode]');
-    if (prefDlModeBtn) {
-      void updatePrefs({ downloadMode: prefDlModeBtn.dataset.prefDlMode as DownloadMode }, false);
-      return;
-    }
-
-    const dlModeBtn = target.closest<HTMLElement>('[data-dl-mode]');
-    if (dlModeBtn && state.modal?.kind === 'download') {
-      state.modal.mode = dlModeBtn.dataset.dlMode as DownloadMode;
+    const tabCtxBtn = target.closest<HTMLElement>('[data-tab-ctx]');
+    if (tabCtxBtn && state.contextMenu?.kind === 'tab') {
+      const targetAbs = state.contextMenu.absPath;
+      const act = tabCtxBtn.dataset.tabCtx;
+      state.contextMenu = null;
       renderOverlay();
-      return;
-    }
-
-    const dlQuickBtn = target.closest<HTMLElement>('[data-dl-quick]');
-    if (dlQuickBtn && state.modal?.kind === 'download') {
-      const qPath = dlQuickBtn.dataset.dlQuick || '';
-      state.modal.destDir = qPath;
-      if (state.modal.browserOpen) {
-        void loadDownloadBrowser(qPath);
-      } else {
-        renderOverlay();
-      }
-      return;
-    }
-
-    const dlBrowseToggle = target.closest<HTMLElement>('[data-dl-toggle-browse]');
-    if (dlBrowseToggle && state.modal?.kind === 'download') {
-      state.modal.browserOpen = !state.modal.browserOpen;
-      if (state.modal.browserOpen) {
-        const dirInput = elOverlay.querySelector<HTMLInputElement>('#dl-dir-input');
-        const startDir = (dirInput?.value ?? state.modal.destDir).trim() || resolveEffectiveDownloadDir();
-        void loadDownloadBrowser(startDir);
-      } else {
-        renderOverlay();
-      }
-      return;
-    }
-
-    const dlUpBtn = target.closest<HTMLElement>('[data-dl-up]');
-    if (dlUpBtn && state.modal?.kind === 'download' && state.modal.browserParent) {
-      void loadDownloadBrowser(state.modal.browserParent);
-      return;
-    }
-
-    const dlEnterBtn = target.closest<HTMLElement>('[data-dl-enter]');
-    if (dlEnterBtn && state.modal?.kind === 'download') {
-      const nextDir = dlEnterBtn.dataset.dlEnter;
-      if (nextDir) void loadDownloadBrowser(nextDir);
+      const idx = state.openTabs.findIndex((x) => x.absPath === targetAbs);
+      const tab = idx >= 0 ? state.openTabs[idx] : undefined;
+      if (!tab) return;
+      if (act === 'close') closeTab(targetAbs);
+      else if (act === 'close-others') closeTabsBatch(state.openTabs.filter((x) => x.absPath !== targetAbs).map((x) => x.absPath));
+      else if (act === 'close-right') closeTabsBatch(state.openTabs.slice(idx + 1).map((x) => x.absPath));
+      else if (act === 'close-all') closeTabsBatch(state.openTabs.map((x) => x.absPath));
+      else if (act === 'attach-chat') attachFileToChat(tab.file);
+      else if (act === 'copy-rel') void copyText(`@${tab.relPath}`);
+      else if (act === 'copy-abs') void copyText(tab.absPath);
       return;
     }
 
     const ctxBtn = target.closest<HTMLElement>('[data-ctx]');
-    if (ctxBtn && state.contextMenu) {
+    if (ctxBtn && state.contextMenu?.kind === 'tree') {
       const entry = state.contextMenu.entry;
       const act = ctxBtn.dataset.ctx;
       state.contextMenu = null;
       renderOverlay();
-      if (act === 'open') void openFileRel(entry.relPath, { forceMode: 'code' });
-      else if (act === 'edit') void openFileRel(entry.relPath, { forceMode: 'edit' });
-      else if (act === 'native') void openInNativeTab(entry.absPath);
-      else if (act === 'attach-chat') void openChatModalForEntry(entry);
+      if (act === 'native') void openInNativeTab(entry.absPath);
+      else if (act === 'attach-chat') attachEntryToChat(entry);
       else if (act === 'download') downloadTreeEntry(entry);
       else if (act === 'new-file') startCreateInTarget('file', entry.relPath);
       else if (act === 'new-folder') startCreateInTarget('dir', entry.relPath);
@@ -2995,7 +2902,7 @@ function mountShell(): void {
         state.modal = { kind: 'move', entry };
         renderOverlay();
       } else if (act === 'duplicate') void submitDuplicateEntry(entry);
-      else if (act === 'copy-rel') void copyText(entry.relPath);
+      else if (act === 'copy-rel') void copyText(`@${entry.relPath}`);
       else if (act === 'copy-abs') void copyText(entry.absPath);
       else if (act === 'delete') {
         state.modal = { kind: 'delete', entry };
@@ -3030,6 +2937,11 @@ function mountShell(): void {
         state.modal = null;
         state.editDraft = state.openFile?.content ?? '';
         state.dirty = false;
+        const activeTab = getActiveTab();
+        if (activeTab) {
+          activeTab.editDraft = state.editDraft;
+          activeTab.dirty = false;
+        }
         renderOverlay();
         renderViewerPane();
         cb();
@@ -3037,25 +2949,11 @@ function mountShell(): void {
         state.modal = null;
         state.dirty = false;
         renderOverlay();
-        void openFileRel(state.openFile.relPath, { keepMode: true });
+        void openFileRel(state.openFile.relPath, { forceReload: true });
       } else if (modalAct === 'conflict-force') {
         state.modal = null;
         renderOverlay();
         void saveCurrentFile(true);
-      } else if (modalAct === 'confirm-download' && modal?.kind === 'download') {
-        void submitDownloadModal();
-      } else if (modalAct === 'chat-send' && modal?.kind === 'chat') {
-        void submitSendToChatModal();
-      } else if (modalAct === 'chat-attach' && modal?.kind === 'chat') {
-        const payload = modal.payload;
-        state.modal = null;
-        renderOverlay();
-        void runAttachPayload(payload);
-      } else if (modalAct === 'chat-copy-ref' && modal?.kind === 'chat') {
-        const refText = buildCopyRefText(modal.payload);
-        state.modal = null;
-        renderOverlay();
-        void copyText(refText);
       }
       return;
     }
@@ -3079,28 +2977,16 @@ function mountShell(): void {
       void updatePrefs({ sortDir: target.value as SortDir }, true);
     } else if (target.id === 'ignore-opacity-range') {
       void updatePrefs({ ignoreOpacity: Number(target.value) }, false);
-    } else if (target.id === 'pref-download-dir') {
-      void updatePrefs({ downloadDir: target.value.trim() }, false);
-    } else if (target.id === 'dl-remember-dir' && state.modal?.kind === 'download') {
-      state.modal.rememberDir = (target as HTMLInputElement).checked;
-    } else if (target.id === 'dl-skip-prompt' && state.modal?.kind === 'download') {
-      state.modal.skipPrompt = (target as HTMLInputElement).checked;
     }
   });
 
   elOverlay.addEventListener('input', (ev) => {
-    const target = ev.target as HTMLInputElement | HTMLTextAreaElement;
+    const target = ev.target as HTMLInputElement;
     if (target.id === 'ignore-opacity-range') {
       state.prefs.ignoreOpacity = Number(target.value);
       applyStyleVars();
       const label = target.nextElementSibling;
       if (label) label.textContent = `${Math.round(state.prefs.ignoreOpacity * 100)}%`;
-    } else if (target.id === 'dl-filename-input' && state.modal?.kind === 'download') {
-      state.modal.filename = target.value;
-    } else if (target.id === 'dl-dir-input' && state.modal?.kind === 'download') {
-      state.modal.destDir = target.value;
-    } else if (target.id === 'chat-modal-prompt' && state.modal?.kind === 'chat') {
-      state.modal.prompt = target.value;
     }
   });
 
@@ -3113,12 +2999,6 @@ function mountShell(): void {
       state.modal = null;
       renderOverlay();
       void submitRenameEntry(entry, val, true);
-    } else if (ev.key === 'Enter' && state.modal?.kind === 'download' && !(ev.target as HTMLElement)?.closest('button')) {
-      ev.preventDefault();
-      void submitDownloadModal();
-    } else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && state.modal?.kind === 'chat') {
-      ev.preventDefault();
-      void submitSendToChatModal();
     } else if (ev.key === 'Escape' && state.modal) {
       ev.preventDefault();
       state.modal = null;
@@ -3162,7 +3042,7 @@ function mountShell(): void {
   });
 
   window.addEventListener('beforeunload', (ev) => {
-    if (state.dirty) {
+    if (hasAnyUnsavedTab()) {
       ev.preventDefault();
       ev.returnValue = '';
     }
@@ -3188,7 +3068,7 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
       hydrateBootstrap(payload);
     },
     onWorkspaceChange: (fsPath) => {
-      if (fsPath && fsPath !== state.root && !state.dirty) {
+      if (fsPath && fsPath !== state.root && !hasAnyUnsavedTab()) {
         void switchRoot(fsPath);
       }
     },
@@ -3200,7 +3080,6 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
     },
     onCapabilitiesChange: () => {
       state.canUpdateContext = transport.canAttachToChat();
-      state.canSendToChat = transport.canSendToChat();
       state.canOpenNative = transport.canOpenNativeFile();
       renderTreePane();
       renderViewerPane();

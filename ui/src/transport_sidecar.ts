@@ -17,7 +17,6 @@ import {
   type DownloadOptions,
   type DownloadResult,
   type FileTreeTransport,
-  type SendToChatResult,
   type TransportHandlers,
 } from './transport.js';
 
@@ -36,9 +35,6 @@ interface SidecarBridge {
   fetch?: (url: string, options?: RequestInit) => Promise<Response>;
   getWorkspaceUris?: () => Promise<string[]>;
   onWorkspaceChange?: (listener: (uris: string[]) => void) => () => void;
-  agent?: {
-    sendMessage?: (message: string, convId?: string) => Promise<unknown>;
-  };
   ui?: {
     toggleAuxPane?: (req: Record<string, unknown>) => void;
     addArtifactComment?: (req: ArtifactCommentRequest) => void;
@@ -58,7 +54,6 @@ declare global {
 const READ_ACTIONS = new Set([
   'bootstrap',
   'list_dir',
-  'list_subfolders',
   'read_file',
   'search',
   'git_changed',
@@ -104,16 +99,14 @@ function buildQueryString(params: Record<string, unknown>): string {
 
 function buildCommentRequest(id: string, payload: ChatAttachPayload, conversationId?: string | null): ArtifactCommentRequest {
   const hasSelection = Boolean(payload.selection && payload.selection.trim());
-  const rawSnippet = hasSelection
-    ? payload.selection!.slice(0, 16_000)
-    : (payload.content ?? '').slice(0, 16_000);
-  const selectionText = rawSnippet
-    ? rawSnippet.split('\n').slice(0, 160).join('\n')
-    : `[${payload.fileKind} file: ${payload.relPath} (${payload.size} bytes)]`;
   const rangeTag = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
+  // Keep payload compact and strictly free of command text: pure file path plus optional selected lines.
+  const selectionText = hasSelection
+    ? payload.selection!.slice(0, 4000).split('\n').slice(0, 80).join('\n')
+    : `@${payload.relPath}`;
   const comment = payload.lineRange
-    ? `File context: ${payload.absPath} (lines ${payload.lineRange[0]}-${payload.lineRange[1]})`
-    : `File context: ${payload.absPath}`;
+    ? `${payload.absPath}:${payload.lineRange[0]}-${payload.lineRange[1]}`
+    : payload.absPath;
 
   return {
     id,
@@ -180,10 +173,6 @@ export function createSidecarTransport(): FileTreeTransport {
       return window.parent !== window && Boolean(sidecar()?.ui?.addArtifactComment);
     },
 
-    canSendToChat(): boolean {
-      return Boolean(sidecar()?.agent?.sendMessage && sidecar()?.conversationId);
-    },
-
     canOpenNativeFile(): boolean {
       return window.parent !== window && Boolean(sidecar()?.ui?.toggleAuxPane);
     },
@@ -202,23 +191,6 @@ export function createSidecarTransport(): FileTreeTransport {
       if (!fn) return false;
       fn({ tabType: 'fileView', uri: pathToFileUri(absPath) });
       return true;
-    },
-
-    async sendToChat(message: string): Promise<SendToChatResult> {
-      const sendFn = sidecar()?.agent?.sendMessage;
-      const convId = sidecar()?.conversationId;
-      if (!sendFn || !convId) {
-        return { ok: false, error: 'No active Antigravity conversation bound to this pane.' };
-      }
-      try {
-        const res = (await sendFn(message, convId)) as { error?: string } | undefined;
-        if (res && typeof res.error === 'string' && res.error) {
-          return { ok: false, error: res.error };
-        }
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
     },
 
     async toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {

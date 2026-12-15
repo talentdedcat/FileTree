@@ -49,38 +49,38 @@ fast search, and full file management.
     folder palettes** (`Material`, `Catppuccin`, `Tokyo Vivid`, `Nord Frost`,
     `Minimal Slate`) and zero-flicker live swatch switching automatically
     synced to Antigravity's Light &amp; Dark host mode.
-- **35+ languages &amp; rich, refined file display**:
+- **35+ languages, VS Code tabs &amp; always-live editing**:
+  - **VS Code-style editor tabs**: every opened file stays open in a
+    scrollable top tab bar with file icons, disambiguated duplicate names,
+    dirty-dot indicators (turning into `×` on hover), middle-click close,
+    right-click Close / Close Others / Close to the Right / Close All, and
+    preserved per-tab unsaved drafts and scroll positions.
   - Stateful multi-line syntax highlighter supporting block comments
     (`/* ... */`, `<!-- ... -->`, `--[[ ... ]]`, `<# ... #>`, `{- ... -}`,
     `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings, with
-    always-on word wrapping and comfortable reading rhythm.
-  - **File Meta Ribbon** showing a GitHub Linguist language color dot, live
-    line count, file size, encoding/EOL, and explicit edit-state indicator,
-    paired with an unmistakable `[Edit | View | Preview | Table | Diff]`
-    segmented mode switcher.
-  - Editable text files open immediately in a pixel-locked live
-    syntax-highlighted editor with `Tab`/`Shift+Tab` indentation,
+    always-on word wrapping and clean reading typography.
+  - Every writable text file opens straight into a live syntax-highlighted
+    editor (no read-only toggle clutter) with `Tab`/`Shift+Tab` indentation,
     `Ctrl/Cmd+S` conflict-checked atomic saves, and a 3-way **Save / Don't
-    Save / Cancel** guard whenever navigating away with unsaved edits.
+    Save / Cancel** guard when closing a modified tab or switching workspaces.
   - Built-in **Markdown** rendered preview (with code-block language headers),
     **CSV / TSV** sticky-header table preview, **Image gallery** with live
     `W × H px` dimensions and backdrop switcher (checkerboard / light / dark),
     rich binary file cards, Git **Changes** tab, unified **Diff** view, and
     clickable parent-path breadcrumbs.
-- **Complete file operations, customizable local download &amp; Gemini chat integration**:
+- **Complete file operations, direct local download &amp; zero-command chat context**:
   - Create files/folders (nested paths supported), inline rename (`F2`), move
-    to path, duplicate, copy relative/absolute path, safe delete (recursive
-    confirmation showing child count), and `Ctrl/Cmd+P` fuzzy filename
-    (`git ls-files`) + text content (`git grep -z`) search.
-  - **Flexible local download** (single files or auto-zipped `.zip` folders):
-    choose any destination folder via quick folder chips (`Downloads`,
-    `Desktop`, `Documents`, `Home`, `Workspace`), built-in folder browser,
-    custom path input, or browser/OS Save As dialog—with non-colliding
-    filenames and configurable default folder in Settings.
-  - **Direct Send to Gemini Chat**: send any file (plus an optional question
-    and selected code lines) directly into the active Gemini conversation so it
-    appears visibly in chat, queue a pending context note, copy `@relPath`, or
-    open in a native Antigravity tab—plus live **中文 / EN** bilingual UI.
+    to path, duplicate, copy `@relPath` or absolute path, safe delete
+    (recursive confirmation showing child count), and `Ctrl/Cmd+P` fuzzy
+    filename (`git ls-files`) + text content (`git grep -z`) search.
+  - **Direct remote-to-local download** (single files or auto-zipped `.zip`
+    folders): streams straight from local or remote SSH workspaces to your
+    local machine—invoking the native OS Save As picker directly when allowed,
+    or seamlessly falling back to local client download with zero extra modals.
+  - **Zero-command context attach &amp; drag-and-drop**: one-click attach adds
+    the file/folder path (and any selected lines) directly to pending chat
+    context without sending a command and copies `@relPath` to clipboard; drag
+    any tree item, tab, or breadcrumb filename straight into the chat box.
 
 ## Requirements
 

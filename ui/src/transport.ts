@@ -7,9 +7,8 @@ export interface ChatAttachPayload {
   absPath: string;
   relPath: string;
   name: string;
-  fileKind: 'text' | 'image' | 'binary';
+  fileKind: 'text' | 'image' | 'binary' | 'dir';
   size: number;
-  content?: string;
   selection?: string;
   lineRange?: [number, number];
 }
@@ -28,11 +27,6 @@ export interface DownloadResult {
   cancelled?: boolean;
 }
 
-export interface SendToChatResult {
-  ok: boolean;
-  error?: string;
-}
-
 export interface TransportHandlers {
   onLoading: () => void;
   onBootstrap: (payload: Record<string, unknown>) => void;
@@ -45,13 +39,11 @@ export interface TransportHandlers {
 export interface FileTreeTransport {
   readonly mode: 'sidecar' | 'mcp';
   canAttachToChat(): boolean;
-  canSendToChat(): boolean;
   canOpenNativeFile(): boolean;
   getAttachedPaths(): ReadonlySet<string>;
   call<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T>;
   openNativeFile(absPath: string): Promise<boolean>;
   toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'>;
-  sendToChat(message: string): Promise<SendToChatResult>;
   downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult>;
   setTabTitle(title: string | null): void;
   connect(handlers: TransportHandlers): Promise<void>;
