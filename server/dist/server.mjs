@@ -38202,6 +38202,7 @@ var PANE_META = {
   ui: { resourceUri: APP_URI },
   "com.google.antigravity/ui": {
     entrypoints: [
+      { type: "aux_pane", title: "FileTree" },
       { type: "global", title: "FileTree" }
     ]
   }
@@ -38247,9 +38248,90 @@ function parseDataDir(argv) {
 }
 function createFileTreeServer(dataDir) {
   const prefsStore = new PrefsStore(dataDir);
+  const WARM_BOOTSTRAP_TTL_MS = 4e3;
+  let warmBootstrap = null;
+  let inFlightBootstrap = null;
+  function clearWarmCache() {
+    warmBootstrap = null;
+    inFlightBootstrap = null;
+  }
   const server = new McpServer({
     name: "filetree",
-    version: "1.1.0"
+    version: "1.2.0"
+  });
+  async function detectClientRootUri() {
+    try {
+      const result = await Promise.race([
+        server.server.listRoots(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 150))
+      ]);
+      const firstUri = result?.roots?.[0]?.uri;
+      if (!firstUri) return void 0;
+      if (firstUri.startsWith("file://")) {
+        return decodeURIComponent(new URL(firstUri).pathname);
+      }
+      if (path4.isAbsolute(firstUri)) return firstUri;
+    } catch {
+    }
+    return void 0;
+  }
+  async function buildBootstrapPayload(requestedRoot, remember = false) {
+    const now = Date.now();
+    if (!remember && !requestedRoot) {
+      if (warmBootstrap && now - warmBootstrap.at < WARM_BOOTSTRAP_TTL_MS) {
+        return warmBootstrap.payload;
+      }
+      if (inFlightBootstrap) {
+        return inFlightBootstrap;
+      }
+    }
+    const compute = async () => {
+      let prefs = await prefsStore.load();
+      let candidateRoot = requestedRoot?.trim() || void 0;
+      if (!candidateRoot) {
+        candidateRoot = await detectClientRootUri();
+      }
+      const root = await resolveDefaultRoot(candidateRoot, prefs);
+      if (!remember && warmBootstrap && warmBootstrap.root === root && Date.now() - warmBootstrap.at < WARM_BOOTSTRAP_TTL_MS) {
+        return warmBootstrap.payload;
+      }
+      if (remember && requestedRoot) {
+        prefs = await prefsStore.rememberRoot(root);
+      }
+      const [workspaces, listing] = await Promise.all([
+        discoverWorkspaces(prefs),
+        listDirectory(root, "", {
+          showHidden: prefs.showHidden,
+          showGitDir: prefs.showGitDir,
+          ignoreMode: prefs.ignoreMode,
+          sortBy: prefs.sortBy,
+          sortDir: prefs.sortDir,
+          foldersFirst: prefs.foldersFirst,
+          forceGitRefresh: false
+        })
+      ]);
+      const payload = {
+        kind: remember ? "root_state" : "bootstrap",
+        root,
+        workspaces,
+        prefs,
+        listing
+      };
+      if (!requestedRoot || remember) {
+        warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: "bootstrap" } };
+      }
+      return payload;
+    };
+    if (!remember && !requestedRoot) {
+      const p = compute().finally(() => {
+        if (inFlightBootstrap === p) inFlightBootstrap = null;
+      });
+      inFlightBootstrap = p;
+      return p;
+    }
+    return compute();
+  }
+  void buildBootstrapPayload(void 0, false).catch(() => {
   });
   server.registerResource(
     "FileTree App",
@@ -38312,30 +38394,14 @@ function createFileTreeServer(dataDir) {
             initialFileRel = rawFile.replace(/\\/g, "/").replace(/^\/+/, "");
           }
         }
-        const root = await resolveDefaultRoot(requestedRoot || void 0, prefs);
-        if (requestedRoot) {
-          prefs = await prefsStore.rememberRoot(root);
-        }
-        const [workspaces, listing] = await Promise.all([
-          discoverWorkspaces(prefs),
-          listDirectory(root, "", {
-            showHidden: prefs.showHidden,
-            showGitDir: prefs.showGitDir,
-            ignoreMode: prefs.ignoreMode,
-            sortBy: prefs.sortBy,
-            sortDir: prefs.sortDir,
-            foldersFirst: prefs.foldersFirst,
-            forceGitRefresh: false
-          })
-        ]);
+        const payload = await buildBootstrapPayload(requestedRoot || void 0, Boolean(requestedRoot));
+        const listing = payload.listing;
+        const root = String(payload.root);
         const gitLabel = listing.git.isRepo ? `git:${listing.git.branch} (${listing.git.changedCount} changed)` : "non-git directory";
         const text = `Opened FileTree at ${root} (${listing.totalCount} entries, ${gitLabel}).${initialFileRel ? ` Selected file: ${initialFileRel}.` : ""}`;
         return okResult(text, {
+          ...payload,
           kind: "bootstrap",
-          root,
-          workspaces,
-          prefs,
-          listing,
           initialFileRel: initialFileRel || void 0
         });
       } catch (err) {
@@ -38354,21 +38420,8 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root: requestedRoot }) => {
       try {
-        const prefs = await prefsStore.load();
-        const root = await resolveDefaultRoot(requestedRoot || void 0, prefs);
-        const [workspaces, listing] = await Promise.all([
-          discoverWorkspaces(prefs),
-          listDirectory(root, "", {
-            showHidden: prefs.showHidden,
-            showGitDir: prefs.showGitDir,
-            ignoreMode: prefs.ignoreMode,
-            sortBy: prefs.sortBy,
-            sortDir: prefs.sortDir,
-            foldersFirst: prefs.foldersFirst,
-            forceGitRefresh: false
-          })
-        ]);
-        return okResult("ok", { kind: "bootstrap", root, workspaces, prefs, listing });
+        const payload = await buildBootstrapPayload(requestedRoot || void 0, false);
+        return okResult("ok", { ...payload, kind: "bootstrap" });
       } catch (err) {
         return errResult(err);
       }
@@ -38385,21 +38438,9 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root: rawRoot }) => {
       try {
-        const root = await resolveDefaultRoot(rawRoot, await prefsStore.load());
-        const prefs = await prefsStore.rememberRoot(root);
-        const [workspaces, listing] = await Promise.all([
-          discoverWorkspaces(prefs),
-          listDirectory(root, "", {
-            showHidden: prefs.showHidden,
-            showGitDir: prefs.showGitDir,
-            ignoreMode: prefs.ignoreMode,
-            sortBy: prefs.sortBy,
-            sortDir: prefs.sortDir,
-            foldersFirst: prefs.foldersFirst,
-            forceGitRefresh: false
-          })
-        ]);
-        return okResult("ok", { kind: "root_state", root, workspaces, prefs, listing });
+        clearWarmCache();
+        const payload = await buildBootstrapPayload(rawRoot, true);
+        return okResult("ok", { ...payload, kind: "root_state" });
       } catch (err) {
         return errResult(err);
       }
@@ -38477,6 +38518,7 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root, relPath, content, expectedMtimeMs, force }) => {
       try {
+        clearWarmCache();
         const result = await writeFileEntry(root, relPath, content, { expectedMtimeMs, force });
         return okResult("saved", { kind: "file_write", result });
       } catch (err) {
@@ -38499,6 +38541,7 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root, parentRel, name, kind, content }) => {
       try {
+        clearWarmCache();
         const created = await createEntry(root, parentRel, name, kind, content ?? "");
         return okResult("created", { kind: "entry_created", created });
       } catch (err) {
@@ -38519,6 +38562,7 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root, oldRel, newRel }) => {
       try {
+        clearWarmCache();
         const renamed = await renameEntry(root, oldRel, newRel);
         return okResult("renamed", { kind: "entry_renamed", renamed });
       } catch (err) {
@@ -38538,6 +38582,7 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root, relPath }) => {
       try {
+        clearWarmCache();
         const duplicated = await duplicateEntry(root, relPath);
         return okResult("duplicated", { kind: "entry_duplicated", duplicated });
       } catch (err) {
@@ -38558,6 +38603,7 @@ function createFileTreeServer(dataDir) {
     },
     async ({ root, relPath, recursive: recursive2 }) => {
       try {
+        clearWarmCache();
         const deleted = await deleteEntry(root, relPath, recursive2 ?? false);
         return okResult("ok", { kind: "entry_deleted", deleted });
       } catch (err) {
@@ -38692,6 +38738,7 @@ function createFileTreeServer(dataDir) {
     },
     async (patch) => {
       try {
+        clearWarmCache();
         const prefs = await prefsStore.update(patch);
         return okResult("ok", { kind: "prefs", prefs });
       } catch (err) {

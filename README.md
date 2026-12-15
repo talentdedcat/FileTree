@@ -5,27 +5,28 @@
   <p>
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity Sidecar and MCP App" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP_App-2563eb?style=flat">
+    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/Antigravity-MCP_App-2563eb?style=flat">
     <img alt="release v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
-  <p><strong>Right-hand Sidecar pane</strong> (instant load) · <strong>Git-ignore dimming &amp; italics</strong> · <strong>10 VS Code themes + Material folders</strong> · <strong>Local download</strong></p>
+  <p><strong>Right-hand MCP App pane</strong> (pre-warmed) · <strong>VS Code tabs</strong> · <strong>Direct chat context pills</strong> · <strong>10 VS Code themes</strong></p>
 </div>
 
 FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
-(Sidecar UI + MCP App + Skill). It opens instantaneously in the right-hand
-auxiliary pane—automatically following the active conversation workspace—with
-authentic `.gitignore` dimming and italics, VS Code-style vector icons, 35+
-language syntax highlighting, immediate inline editing, Git diff inspection,
-fast search, and full file management.
+(MCP App + Skill). It opens in the right-hand auxiliary pane (`aux_pane`) or
+full-page sidebar (`global`) with pre-warmed bootstrap caching, authentic
+`.gitignore` dimming and italics, VS Code-style vector icons and tabs, 35+
+language syntax highlighting, immediate inline editing, sequential chat context
+citations (including right-click on selected code), Git diff inspection, fast
+search, and full file management.
 
 ## Highlights
 
-- **Instant right-pane loading**: runs as a warm loopback Sidecar (`~66 KiB`
-  backend + `~127 KiB` classic IIFE UI, zero heavy editor/framework bundles)
-  with pre-warmed workspace cache and `GET`-based reads (`< 5 ms` warm
-  bootstrap). Also ships a full-page sidebar MCP App entrypoint (`global`).
+- **Fast right-pane &amp; full-page MCP App**: single self-contained classic
+  IIFE bundle (`ui/dist/app.html`, zero heavy editor/framework libraries) paired
+  with a pre-warmed local MCP server (`< 5 ms` warm bootstrap) exposing both
+  `aux_pane` and `global` entrypoints.
 - **Authentic Git-ignore styling**: evaluates every expanded directory via
   `git check-ignore --stdin -z`, faithfully honoring nested `.gitignore`,
   negated `!pattern` rules, `.git/info/exclude`, global `core.excludesFile`,
@@ -77,10 +78,11 @@ fast search, and full file management.
     folders): streams straight from local or remote SSH workspaces to your
     local machine—invoking the native OS Save As picker directly when allowed,
     or seamlessly falling back to local client download with zero extra modals.
-  - **Zero-command context attach &amp; drag-and-drop**: one-click attach adds
-    the file/folder path (and any selected lines) directly to pending chat
-    context without sending a command and copies `@relPath` to clipboard; drag
-    any tree item, tab, or breadcrumb filename straight into the chat box.
+  - **Zero-command sequential chat context pills**: clicking the citation
+    button on files/folders or right-clicking selected code inside the editor
+    (`Cite selected lines`) appends each path/line-range directly into the
+    chat composer via Antigravity's `updateModelContext` API (each item renders
+    as its own visible pill on your next message, never sending a command).
 
 ## Requirements
 

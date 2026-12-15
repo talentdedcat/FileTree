@@ -5,19 +5,19 @@
   <p>
     <img alt="Linux 与 macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity Sidecar + MCP App" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP_App-2563eb?style=flat">
+    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/Antigravity-MCP_App-2563eb?style=flat">
     <img alt="版本 v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>
-  <p><strong>右侧辅助栏常驻秒开</strong> · <strong>Git Ignore 虚化与斜体</strong> · <strong>10 套 VS Code 全界面主题 + Material 文件夹</strong> · <strong>本地下载</strong></p>
+  <p><strong>右侧辅助栏 MCP App 预热秒开</strong> · <strong>VS Code 多标签页</strong> · <strong>直接引用到对话输入框</strong> · <strong>10 套 VS Code 主题</strong></p>
 </div>
 
-FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（Sidecar UI + MCP App + Skill）。它在右侧辅助栏中常驻秒开，自动跟随当前对话工作区，完整支持基于真实 Git 规则的忽略文件虚化与斜体展示、VS Code 风格矢量图标、35+ 语言语法高亮、打开即编辑、Git Diff 查看、全局快速搜索与完整的文件管理功能。
+FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（MCP App + Skill），同时提供右侧辅助栏（`aux_pane`）与左侧全页（`global`）入口，支持预热缓存秒开、基于真实 Git 规则的忽略文件虚化斜体、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、选中代码右键直接引用到对话输入框、Git Diff 查看、全局搜索与完整的文件管理功能。
 
 ## 核心亮点
 
-- **右侧辅助栏秒开**：采用常驻回环 Sidecar 架构（服务端仅 ~66 KiB、前端经典 IIFE 仅 ~127 KiB，无重型前端框架或编辑器依赖），内置内存预热缓存与 `GET` 免预检读取（热缓存首屏 `< 5 ms`）；同时提供左侧全页 MCP App 视图（`global`）。
+- **右侧辅助栏与全页双入口预热秒开**：单文件内联经典 IIFE 界面（无重型编辑器或前端框架依赖），配合启动即预热的本地 MCP 服务端（热缓存首屏 `< 5 ms`），同时注册 `aux_pane` 右侧栏与 `global` 左侧栏入口。
 - **精准 Git Ignore 视觉处理**：按展开目录懒加载执行 `git check-ignore --stdin -z`，原生遵循多级 `.gitignore`、反向 `!pattern` 规则、`.git/info/exclude`、全局 `core.excludesFile` 以及已跟踪文件例外（同时兼容符号链接工作区与 macOS `/var` 路径）。
   - 可实时切换 **虚化显示**（自定义透明度、斜体开关、可选柔焦模糊且悬停恢复清晰）、**隐藏忽略** 或 **正常显示**。
   - 打开被忽略文件时，顶部信息栏自动显示命中的具体忽略规则（`来源文件:行号:模式`）。
@@ -32,7 +32,7 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 - **完整文件管理、远程直下本机与零指令上下文粘贴**：
   - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
   - **远程 SSH 直下本机（无多余弹窗）**：点击下载直接将远程服务器文件或自动打包的 `.zip` 文件夹拉取到本机——优先唤起本机系统原生选目录「另存为」窗口，若宿主 iframe 沙箱拦截则无缝回退至本机客户端原生下载。
-  - **无指令直接附加 / 粘贴上下文**：一键将文件或文件夹路径（及选中代码行）附加至对话待发上下文并同步复制 `@路径` 到剪贴板（绝不自动发送指令）；支持直接从文件树、标签页或面包屑将文件拖入 Gemini 聊天框。
+  - **无指令直接依次引用到对话输入框**：通过 Antigravity 官方 `updateModelContext` 接口，点击文件/文件夹引用按钮或在编辑器中**选中代码后右键 →「引用选中代码到对话」**，每个文件或代码行范围会依次作为独立胶囊直接出现在 Gemini 输入框上方，绝不自动发送指令；同时支持一键复制 `@路径` 与直接拖拽。
 
 ## 环境要求
 

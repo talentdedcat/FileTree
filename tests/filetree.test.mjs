@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,8 +11,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const LAUNCHER = path.join(PLUGIN_ROOT, 'bin', 'filetree-server');
-const SIDECAR_MAIN = path.join(PLUGIN_ROOT, 'sidecars', 'explorer', 'main.mjs');
-const SIDECAR_LOADER = path.join(os.homedir(), '.gemini', 'antigravity', 'lib', 'node_modules', 'sidecar_sdk', 'register_loader.js');
 
 function git(cwd, args) {
   execFileSync('git', args, {
@@ -91,14 +88,17 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  // 1. Verify tools & _meta entrypoints + UI resource
+  // 1. Verify tools & _meta entrypoints (aux_pane + global) + UI resource
   const { tools } = await client.listTools();
   const openTool = tools.find((x) => x.name === 'open_file_explorer');
   assert.ok(openTool, 'open_file_explorer tool must be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://filetree/app.html');
   const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints;
-  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 1);
-  assert.equal(entrypoints[0].type, 'global');
+  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 2);
+  assert.deepEqual(
+    entrypoints.map((e) => e.type),
+    ['aux_pane', 'global'],
+  );
 
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
   assert.ok(appTools.some((x) => x.name === 'app_bootstrap'), 'app_bootstrap fallback must be registered');
@@ -115,6 +115,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
   const html = resContent.contents[0]?.text ?? '';
   assert.ok(html.includes('<!doctype html>') && html.includes('.is-ignored'), 'UI HTML bundle must be populated');
+  assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
   assert.ok(Buffer.byteLength(html, 'utf8') < 10 * 1024 * 1024, 'UI HTML must be under 10 MiB');
 
   // 2. Verify bootstrap & exact gitignore classification
@@ -313,8 +314,12 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(dlFolder.structuredContent.isArchive, true);
   const mcpZipBuf = Buffer.from(dlFolder.structuredContent.base64, 'base64');
   assert.equal(mcpZipBuf.readUInt32LE(0), 0x04034b50, 'folder download must start with valid ZIP local header');
-  assert.ok(mcpZipBuf.includes(Buffer.from('sub/keep.txt', 'utf8')));
-  assert.ok(mcpZipBuf.includes(Buffer.from('sub/中文笔记.txt', 'utf8')));
+  const zipCheckOut = execFileSync(
+    'python3',
+    ['-c', 'import io, sys, zipfile; z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print("\\n".join(sorted(z.namelist())))'],
+    { input: mcpZipBuf, encoding: 'utf8' },
+  );
+  assert.ok(zipCheckOut.includes('sub/keep.txt') && zipCheckOut.includes('sub/中文笔记.txt'));
 
   const dlEscape = await client.callTool({
     name: 'app_download_entry',
@@ -373,158 +378,13 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(perfEntries.find((e) => e.name === 'node_modules')?.ignored, true, 'symlinked workspace must still detect gitignored dirs');
   assert.equal(perfEntries.find((e) => e.name === 'trace_0.log')?.ignored, true, 'symlinked workspace must still detect gitignored files');
   assert.ok(elapsedMs < 1000, `synthetic repo listing took too long: ${elapsedMs.toFixed(1)}ms`);
-  console.log(`Synthetic 80+ entry symlinked repo listing: ${perfEntries.length} entries in ${elapsedMs.toFixed(1)} ms`);
-});
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      srv.close(() => resolve(addr.port));
-    });
-    srv.on('error', reject);
-  });
-}
-
-test('FileTree native Sidecar HTTP server serves UI, enforces auth, and executes fast API calls', async (t) => {
-  if (!fs.existsSync(SIDECAR_LOADER)) {
-    t.skip('Antigravity sidecar_sdk not present on host');
-    return;
-  }
-
-  const { base, repoDir, dataDir } = makeTempFixtureRepo();
-  const port = await getFreePort();
-  const token = 'test-sidecar-token-123';
-
-  const child = spawn(process.execPath, ['--import', SIDECAR_LOADER, SIDECAR_MAIN], {
-    cwd: path.dirname(SIDECAR_MAIN),
-    env: {
-      ...process.env,
-      ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:5387',
-      ANTIGRAVITY_CSRF_TOKEN: 'dummy',
-      ANTIGRAVITY_SIDECAR_WEB_PORT: String(port),
-      ANTIGRAVITY_SIDECAR_UI_TOKEN: token,
-      ANTIGRAVITY_EXECUTABLE_DATA_DIR: dataDir,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  t.after(() => {
-    child.kill('SIGTERM');
-    fs.rmSync(base, { recursive: true, force: true });
-  });
-
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Sidecar startup timeout')), 5000);
-    child.stdout.on('data', (chunk) => {
-      if (chunk.toString('utf8').includes('listening')) {
-        clearTimeout(timer);
-        resolve();
-      }
-    });
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Sidecar exited early with code ${code}`));
-    });
-  });
-
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const postApi = async (action, body) => {
-    const res = await fetch(`${baseUrl}/api/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
-      body: JSON.stringify(body),
-    });
-    return { status: res.status, data: await res.json() };
-  };
-
-  // Static pages & assets load cleanly
-  const [idxRes, jsRes, cssRes, preloadRes] = await Promise.all([
-    fetch(`${baseUrl}/`),
-    fetch(`${baseUrl}/app.js`),
-    fetch(`${baseUrl}/styles.css`),
-    fetch(`${baseUrl}/preload.js`),
-  ]);
-  assert.equal(idxRes.status, 200);
-  assert.equal(jsRes.status, 200);
-  assert.equal(cssRes.status, 200);
-  assert.equal(preloadRes.status, 200);
-  const indexHtml = await idxRes.text();
-  assert.ok(indexHtml.includes('/preload.js'));
-  assert.ok(indexHtml.includes('<script src="/app.js"></script>'), 'Sidecar must use classic script tag, not type="module"');
-  assert.ok(!indexHtml.includes('type="module"'), 'Sidecar index.html must not use type="module"');
-
-  // Auth token enforcement on POST mutations, while GET reads work without token (matching swarm_board)
-  const unauthPost = await fetch(`${baseUrl}/api/write_file`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root: repoDir, relPath: 'README.md', content: 'x' }),
-  });
-  assert.equal(unauthPost.status, 401);
-
-  // Fast GET bootstrap (no token required) & exact gitignore
-  const t0 = performance.now();
-  const getBootRes = await fetch(`${baseUrl}/api/bootstrap?root=${encodeURIComponent(repoDir)}`);
-  const boot = { status: getBootRes.status, data: await getBootRes.json() };
-  const ms = performance.now() - t0;
-  assert.equal(boot.status, 200);
-  assert.equal(boot.data.kind, 'bootstrap');
-
-  // Warm cache second GET bootstrap should be sub-5ms
+  // Warm bootstrap cache check
   const tWarm0 = performance.now();
-  const warmRes = await fetch(`${baseUrl}/api/bootstrap?root=${encodeURIComponent(repoDir)}`);
-  assert.equal(warmRes.status, 200);
-  await warmRes.json();
+  const warmRes = await client.callTool({ name: 'app_bootstrap', arguments: {} });
   const warmMs = performance.now() - tWarm0;
-  console.log(`Sidecar GET bootstrap: cold=${ms.toFixed(1)} ms, warm=${warmMs.toFixed(1)} ms`);
-  const byName = new Map(boot.data.listing.entries.map((e) => [e.name, e]));
-  assert.equal(byName.get('debug.log')?.ignored, true);
-  assert.equal(byName.get('important.log')?.ignored, false);
-  assert.equal(byName.get('tracked.log')?.ignored, false);
-
-  // CRUD over Sidecar HTTP
-  const cr = await postApi('create_entry', { root: repoDir, parentRel: '', name: 'sidecar_note.md', kind: 'file', content: '# Sidecar\n' });
-  assert.equal(cr.status, 200);
-  const rd = await postApi('read_file', { root: repoDir, relPath: 'sidecar_note.md' });
-  assert.equal(rd.data.file.content, '# Sidecar\n');
-  const wr = await postApi('write_file', { root: repoDir, relPath: 'sidecar_note.md', content: '# Updated\n', expectedMtimeMs: rd.data.file.mtimeMs });
-  assert.equal(wr.status, 200);
-  const dl = await postApi('delete_entry', { root: repoDir, relPath: 'sidecar_note.md' });
-  assert.equal(dl.data.deleted.deleted, true);
-
-  // Raw binary file download and folder .zip download over Sidecar GET /api/download
-  const dlFileRes = await fetch(
-    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('sample.bin')}`,
-  );
-  assert.equal(dlFileRes.status, 200);
-  assert.ok(dlFileRes.headers.get('content-disposition')?.includes('attachment'));
-  assert.equal(decodeURIComponent(dlFileRes.headers.get('x-filetree-filename') || ''), 'sample.bin');
-  const dlFileBytes = Buffer.from(await dlFileRes.arrayBuffer());
-  assert.deepEqual(dlFileBytes, Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]));
-
-  const dlZipRes = await fetch(
-    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('sub')}`,
-  );
-  assert.equal(dlZipRes.status, 200);
-  assert.equal(dlZipRes.headers.get('x-filetree-archive'), '1');
-  assert.equal(decodeURIComponent(dlZipRes.headers.get('x-filetree-filename') || ''), 'sub.zip');
-  const zipBytes = Buffer.from(await dlZipRes.arrayBuffer());
-  assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'Sidecar folder download must produce a valid ZIP archive');
-  // Verify standard unzip/zipfile compatibility via Python stdlib if available
-  const zipCheckOut = execFileSync(
-    'python3',
-    ['-c', 'import io, sys, zipfile; z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print("\\n".join(sorted(z.namelist())))'],
-    { input: zipBytes, encoding: 'utf8' },
-  );
-  assert.ok(zipCheckOut.includes('sub/keep.txt') && zipCheckOut.includes('sub/中文笔记.txt'));
-
-  const dlBadRes = await fetch(
-    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('../../etc/passwd')}`,
-  );
-  assert.equal(dlBadRes.status, 400);
-
-  console.log(`Sidecar HTTP bootstrap + gitignore completed in ${ms.toFixed(1)} ms`);
+  assert.equal(warmRes.isError, undefined);
+  assert.equal(warmRes.structuredContent.kind, 'bootstrap');
+  console.log(`Synthetic 80+ entry symlinked repo listing: ${perfEntries.length} entries in ${elapsedMs.toFixed(1)} ms (warm bootstrap: ${warmMs.toFixed(1)} ms)`);
 });
 
 test('Multi-language stateful comment/docstring highlighter and VS Code SVG icons', async () => {

@@ -75,7 +75,8 @@ type InlineOp =
 
 type ContextMenuState =
   | { kind: 'tree'; x: number; y: number; entry: TreeEntry }
-  | { kind: 'tab'; x: number; y: number; absPath: string };
+  | { kind: 'tab'; x: number; y: number; absPath: string }
+  | { kind: 'editor'; x: number; y: number; file: FileReadResult; selection: string; lineRange?: [number, number] };
 
 const CODE_THEME_CATALOG: Array<{
   id: CodeTheme;
@@ -227,7 +228,7 @@ function applyStyleVars(): void {
   document.documentElement.dataset.folderTheme = state.prefs.folderTheme || 'semantic';
 }
 
-function showToast(msg: string, kind: 'ok' | 'err' | 'info' = 'info'): void {
+function showToast(msg: string, kind: 'ok' | 'err' | 'info' = 'info', durationMs?: number): void {
   const id = ++toastSeq;
   const node = document.createElement('div');
   node.className = `toast ${kind}`;
@@ -236,7 +237,7 @@ function showToast(msg: string, kind: 'ok' | 'err' | 'info' = 'info'): void {
   elToasts.appendChild(node);
   setTimeout(() => {
     node.remove();
-  }, kind === 'err' ? 4200 : 2400);
+  }, durationMs ?? (kind === 'err' ? 4200 : 2400));
 }
 
 async function writeClipboardSilent(text: string): Promise<boolean> {
@@ -1033,8 +1034,20 @@ function getActiveViewerSelection(): { text: string; lineRange?: [number, number
       return { text: selected, lineRange: [startLine, endLine] };
     }
   }
-  const domSel = window.getSelection()?.toString() ?? '';
-  if (domSel.trim()) {
+  const selObj = window.getSelection();
+  const domSel = selObj?.toString() ?? '';
+  if (domSel.trim() && selObj) {
+    const anchorLine = (selObj.anchorNode instanceof Element ? selObj.anchorNode : selObj.anchorNode?.parentElement)
+      ?.closest<HTMLElement>('.code-line[data-line]')?.dataset.line;
+    const focusLine = (selObj.focusNode instanceof Element ? selObj.focusNode : selObj.focusNode?.parentElement)
+      ?.closest<HTMLElement>('.code-line[data-line]')?.dataset.line;
+    if (anchorLine && focusLine) {
+      const a = Number(anchorLine);
+      const b = Number(focusLine);
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        return { text: domSel, lineRange: [Math.min(a, b), Math.max(a, b)] };
+      }
+    }
     return { text: domSel };
   }
   return null;
@@ -1046,27 +1059,41 @@ function syncAttachButtonState(): void {
   const btn = elViewerPane.querySelector<HTMLButtonElement>('[data-vact="attach-chat"]');
   if (!btn) return;
   const isAttached = activeTransport.getAttachedPaths().has(file.absPath);
+  const count = activeTransport.getAttachedCount();
   btn.classList.toggle('attached', isAttached);
-  btn.title = isAttached ? t().detachFromChat : t().attachToChat;
+  btn.title = count > 0 ? `${isAttached ? t().detachFromChat : t().attachToChat} (${count})` : t().attachToChat;
 }
 
-async function runAttachPayload(payload: ChatAttachPayload): Promise<void> {
+async function runAttachPayload(payload: ChatAttachPayload, opts?: { allowToggleOff?: boolean }): Promise<void> {
   const refText = buildCopyRefText(payload);
+  const displayLabel = payload.lineRange
+    ? `${payload.name}:L${payload.lineRange[0]}-${payload.lineRange[1]}`
+    : payload.name;
   try {
-    const outcome = await activeTransport.toggleAttachToChat(payload);
+    const outcome = await activeTransport.toggleAttachToChat(payload, opts);
     if (outcome === 'attached') {
       void writeClipboardSilent(refText);
-      showToast(t().toastAttached(payload.name), 'ok');
+      showToast(t().toastAttached(displayLabel), 'ok');
     } else if (outcome === 'updated') {
       void writeClipboardSilent(refText);
-      showToast(t().toastAttachedUpdated(payload.name), 'ok');
+      showToast(t().toastAttachedUpdated(displayLabel), 'ok');
     } else if (outcome === 'detached') {
-      showToast(t().toastDetached(payload.name), 'info');
+      showToast(t().toastDetached(displayLabel), 'info');
     } else {
       await writeClipboardSilent(refText);
       showToast(t().toastAttachUnsupported, 'info');
     }
     syncAttachButtonState();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : String(err), 'err');
+  }
+}
+
+async function clearAllCitedContext(): Promise<void> {
+  try {
+    await activeTransport.clearAttachedChat();
+    syncAttachButtonState();
+    showToast(t().toastClearedContext, 'info');
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
   }
@@ -1081,17 +1108,20 @@ function buildCopyRefText(payload: Pick<ChatAttachPayload, 'relPath' | 'selectio
   return base;
 }
 
-function attachFileToChat(file: FileReadResult): void {
-  const sel = state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
-  void runAttachPayload({
-    absPath: file.absPath,
-    relPath: file.relPath,
-    name: file.name,
-    fileKind: file.fileKind,
-    size: file.size,
-    selection: sel?.text,
-    lineRange: sel?.lineRange,
-  });
+function attachFileToChat(file: FileReadResult, explicitSel?: { text: string; lineRange?: [number, number] } | null): void {
+  const sel = explicitSel !== undefined ? explicitSel : state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
+  void runAttachPayload(
+    {
+      absPath: file.absPath,
+      relPath: file.relPath,
+      name: file.name,
+      fileKind: file.fileKind,
+      size: file.size,
+      selection: sel?.text,
+      lineRange: sel?.lineRange,
+    },
+    { allowToggleOff: !sel },
+  );
 }
 
 function attachEntryToChat(entry: TreeEntry): void {
@@ -1099,13 +1129,16 @@ function attachEntryToChat(entry: TreeEntry): void {
     attachFileToChat(state.openFile);
     return;
   }
-  void runAttachPayload({
-    absPath: entry.absPath,
-    relPath: entry.relPath,
-    name: entry.name,
-    fileKind: isDirEntry(entry) ? 'dir' : 'text',
-    size: entry.size,
-  });
+  void runAttachPayload(
+    {
+      absPath: entry.absPath,
+      relPath: entry.relPath,
+      name: entry.name,
+      fileKind: isDirEntry(entry) ? 'dir' : 'text',
+      size: entry.size,
+    },
+    { allowToggleOff: true },
+  );
 }
 
 function copyFileAtRef(file: FileReadResult): void {
@@ -1120,6 +1153,7 @@ function copyFileAtRef(file: FileReadResult): void {
 
 function downloadEntryDirect(
   relPath: string,
+  absPath: string,
   opts: { filename: string; inlineContent?: string; mimeType?: string },
 ): void {
   // Call downloadEntry synchronously inside the click gesture so showSaveFilePicker receives user activation.
@@ -1132,8 +1166,11 @@ function downloadEntryDirect(
     })
     .then((res) => {
       if (res.cancelled) return;
-      if (res.via === 'picker') {
+      if (res.via === 'host' || res.via === 'picker') {
         showToast(t().toastDownloadedPicker(res.filename), 'ok');
+      } else if (res.via === 'sandbox_blocked') {
+        void writeClipboardSilent(absPath);
+        showToast(t().toastDownloadSandboxBlocked(absPath), 'info', 5200);
       } else {
         showToast(t().toastDownloadedBrowser(res.filename), 'ok');
       }
@@ -1148,7 +1185,7 @@ function downloadTreeEntry(entry: TreeEntry): void {
   const matchingTab = state.openTabs.find((tab) => tab.absPath === entry.absPath);
   const isDirtyOpen = Boolean(matchingTab?.dirty && matchingTab.file.fileKind === 'text');
   const draft = matchingTab?.absPath === state.activeTabPath ? state.editDraft : matchingTab?.editDraft;
-  downloadEntryDirect(entry.relPath, {
+  downloadEntryDirect(entry.relPath, entry.absPath, {
     filename: isFolder ? `${entry.name}.zip` : entry.name,
     inlineContent: isDirtyOpen ? draft : undefined,
     mimeType: isDirtyOpen ? 'text/plain; charset=utf-8' : undefined,
@@ -1157,7 +1194,7 @@ function downloadTreeEntry(entry: TreeEntry): void {
 
 function downloadOpenFile(file: FileReadResult): void {
   const isDirtyText = state.dirty && (file.fileKind === 'text' || file.ext === '.svg');
-  downloadEntryDirect(file.relPath, {
+  downloadEntryDirect(file.relPath, file.absPath, {
     filename: file.name,
     inlineContent: isDirtyText ? state.editDraft : undefined,
     mimeType: isDirtyText
@@ -2214,9 +2251,22 @@ function renderOverlay(): void {
   }
 
   if (state.contextMenu) {
-    const left = Math.min(state.contextMenu.x, Math.max(8, window.innerWidth - 220));
+    const left = Math.min(state.contextMenu.x, Math.max(8, window.innerWidth - 240));
     const top = Math.min(state.contextMenu.y, Math.max(8, window.innerHeight - 360));
-    if (state.contextMenu.kind === 'tab') {
+    const citedCount = activeTransport.getAttachedCount();
+    if (state.contextMenu.kind === 'editor') {
+      const m = state.contextMenu;
+      parts.push(`
+        <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
+          <button class="ctx-item active" data-ed-ctx="cite-sel"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.citeSelectionToChat(m.lineRange))}</span></button>
+          <button class="ctx-item" data-ed-ctx="cite-file"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.citeFileToChat)}</span></button>
+          <div class="ctx-sep"></div>
+          <button class="ctx-item" data-ed-ctx="copy-ref"><span class="ctx-left">${ICONS.atSign} ${escapeHtml(msg.copyAtPath)}</span></button>
+          <button class="ctx-item" data-ed-ctx="copy-sel"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copySelectionText)}</span></button>
+          ${citedCount > 0 ? `<div class="ctx-sep"></div><button class="ctx-item danger" data-ed-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
+        </div>
+      `);
+    } else if (state.contextMenu.kind === 'tab') {
       const targetTab = state.openTabs.find((x) => x.absPath === (state.contextMenu as { absPath: string }).absPath);
       if (targetTab) {
         const isTabAttached = activeTransport.getAttachedPaths().has(targetTab.absPath);
@@ -2228,6 +2278,7 @@ function renderOverlay(): void {
             <button class="ctx-item" data-tab-ctx="close-all"><span class="ctx-left">${escapeHtml(msg.closeAllTabs)}</span></button>
             <div class="ctx-sep"></div>
             <button class="ctx-item${isTabAttached ? ' active' : ''}" data-tab-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isTabAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+            ${citedCount > 0 ? `<button class="ctx-item danger" data-tab-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
             <button class="ctx-item" data-tab-ctx="copy-rel"><span class="ctx-left">${ICONS.atSign} ${escapeHtml(msg.copyRelPath)}</span></button>
             <button class="ctx-item" data-tab-ctx="copy-abs"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyPath)}</span></button>
           </div>
@@ -2243,11 +2294,13 @@ function renderOverlay(): void {
             !isFolder
               ? `${state.canOpenNative ? `<button class="ctx-item" data-ctx="native"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</span></button>` : ''}
                  <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
                  <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadLocal)}</span></button>
                  <div class="ctx-sep"></div>`
               : `<button class="ctx-item" data-ctx="new-file"><span class="ctx-left">${ICONS.newFile} ${escapeHtml(msg.newFile)}</span></button>
                  <button class="ctx-item" data-ctx="new-folder"><span class="ctx-left">${ICONS.newFolder} ${escapeHtml(msg.newFolder)}</span></button>
                  <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
                  <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadZip)}</span></button>
                  <div class="ctx-sep"></div>`
           }
@@ -2689,14 +2742,34 @@ function mountShell(): void {
     closeTab(tabEl.dataset.tabAbs);
   });
 
-  // Right-click on a tab opens the VS Code tab context menu.
+  // Right-click on a tab or on selected code in the editor opens the context menu.
   elViewerPane.addEventListener('contextmenu', (ev) => {
-    const tabEl = (ev.target as HTMLElement).closest<HTMLElement>('.editor-tab[data-tab-abs]');
-    if (!tabEl?.dataset.tabAbs) return;
-    ev.preventDefault();
-    state.settingsOpen = false;
-    state.contextMenu = { kind: 'tab', x: ev.clientX, y: ev.clientY, absPath: tabEl.dataset.tabAbs };
-    renderOverlay();
+    const target = ev.target as HTMLElement;
+    const tabEl = target.closest<HTMLElement>('.editor-tab[data-tab-abs]');
+    if (tabEl?.dataset.tabAbs) {
+      ev.preventDefault();
+      state.settingsOpen = false;
+      state.contextMenu = { kind: 'tab', x: ev.clientX, y: ev.clientY, absPath: tabEl.dataset.tabAbs };
+      renderOverlay();
+      return;
+    }
+
+    if (state.openFile && target.closest('#editor-textarea, .code-view')) {
+      const sel = getActiveViewerSelection();
+      if (sel) {
+        ev.preventDefault();
+        state.settingsOpen = false;
+        state.contextMenu = {
+          kind: 'editor',
+          x: ev.clientX,
+          y: ev.clientY,
+          file: state.openFile,
+          selection: sel.text,
+          lineRange: sel.lineRange,
+        };
+        renderOverlay();
+      }
+    }
   });
 
   // Horizontal mouse-wheel scrolling on the tabs bar.
@@ -2867,6 +2940,26 @@ function mountShell(): void {
       return;
     }
 
+    const edCtxBtn = target.closest<HTMLElement>('[data-ed-ctx]');
+    if (edCtxBtn && state.contextMenu?.kind === 'editor') {
+      const m = state.contextMenu;
+      const act = edCtxBtn.dataset.edCtx;
+      state.contextMenu = null;
+      renderOverlay();
+      if (act === 'cite-sel') {
+        attachFileToChat(m.file, { text: m.selection, lineRange: m.lineRange });
+      } else if (act === 'cite-file') {
+        attachFileToChat(m.file, null);
+      } else if (act === 'copy-ref') {
+        void copyText(buildCopyRefText({ relPath: m.file.relPath, selection: m.selection, lineRange: m.lineRange }));
+      } else if (act === 'copy-sel') {
+        void copyText(m.selection);
+      } else if (act === 'clear-cited') {
+        void clearAllCitedContext();
+      }
+      return;
+    }
+
     const tabCtxBtn = target.closest<HTMLElement>('[data-tab-ctx]');
     if (tabCtxBtn && state.contextMenu?.kind === 'tab') {
       const targetAbs = state.contextMenu.absPath;
@@ -2880,7 +2973,8 @@ function mountShell(): void {
       else if (act === 'close-others') closeTabsBatch(state.openTabs.filter((x) => x.absPath !== targetAbs).map((x) => x.absPath));
       else if (act === 'close-right') closeTabsBatch(state.openTabs.slice(idx + 1).map((x) => x.absPath));
       else if (act === 'close-all') closeTabsBatch(state.openTabs.map((x) => x.absPath));
-      else if (act === 'attach-chat') attachFileToChat(tab.file);
+      else if (act === 'attach-chat') attachFileToChat(tab.file, null);
+      else if (act === 'clear-cited') void clearAllCitedContext();
       else if (act === 'copy-rel') void copyText(`@${tab.relPath}`);
       else if (act === 'copy-abs') void copyText(tab.absPath);
       return;
@@ -2894,6 +2988,7 @@ function mountShell(): void {
       renderOverlay();
       if (act === 'native') void openInNativeTab(entry.absPath);
       else if (act === 'attach-chat') attachEntryToChat(entry);
+      else if (act === 'clear-cited') void clearAllCitedContext();
       else if (act === 'download') downloadTreeEntry(entry);
       else if (act === 'new-file') startCreateInTarget('file', entry.relPath);
       else if (act === 'new-folder') startCreateInTarget('dir', entry.relPath);

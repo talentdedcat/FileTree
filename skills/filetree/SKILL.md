@@ -1,22 +1,14 @@
 ---
 name: filetree
-description: Open the lightweight, Git-aware FileTree explorer in the Antigravity right-hand auxiliary pane (`sidecar://filetree/explorer/`) or full-page sidebar to browse directories with gitignore dimming/italics, view and edit files, inspect diffs, search, rename, and delete. Use when the user asks to open FileTree, browse project files visually, or inspect a folder/file in the file explorer UI.
+description: Open the lightweight, Git-aware FileTree explorer MCP App in the Antigravity right-hand auxiliary pane (`aux_pane`) or full-page sidebar (`global`) to browse directories with gitignore dimming/italics, edit files in VS Code-style tabs, cite files or selected code directly into chat context, inspect diffs, search, rename, and delete. Use when the user asks to open FileTree, browse project files visually, or inspect a folder/file in the file explorer UI.
 ---
 
 # FileTree Explorer
 
-FileTree provides an instant-load, Git-aware file explorer running as a native right-hand Auxiliary Pane Sidecar (`filetree/explorer`) plus a full-page sidebar MCP App (`open_file_explorer`).
+FileTree is a lightweight, Git-aware Antigravity MCP App (`filetree_explorer` -> `open_file_explorer`) with both right-hand auxiliary pane (`aux_pane`) and full-page sidebar (`global`) entrypoints.
 
-## Opening FileTree in the Right-Hand Side Pane (Recommended)
+## Opening FileTree in the Right-Hand Auxiliary Pane
 
-When the user asks to open FileTree or browse workspace files on the right side, surface the clickable sidecar pill (when `filetree/explorer` is enabled and running):
+Call the `open_file_explorer` tool on `filetree_explorer` (with optional `root` and `file` arguments) to open FileTree directly in the right-hand auxiliary pane next to the conversation, or let the user open **FileTree** from the right-hand `+` menu.
 
-```markdown
-[FileTree](sidecar://filetree/explorer/)
-```
-
-Clicking this pill immediately opens or toggles FileTree in the right-hand auxiliary pane, automatically following the active conversation's workspace and matching the host theme.
-
-## Opening a Specific Folder or File via Tool
-
-You can also call `open_file_explorer` on `filetree_explorer` with optional `root` and `file` arguments to launch the full-page view focused on a specific path.
+In the right-hand auxiliary pane, clicking the citation button on files/folders or right-clicking selected code inside the editor attaches each cited path/range directly into the chat composer via `updateModelContext` without sending a command.

@@ -23,7 +23,7 @@ export interface DownloadOptions {
 export interface DownloadResult {
   filename: string;
   isArchive: boolean;
-  via: 'picker' | 'browser' | 'host';
+  via: 'picker' | 'browser' | 'host' | 'sandbox_blocked';
   cancelled?: boolean;
 }
 
@@ -37,13 +37,18 @@ export interface TransportHandlers {
 }
 
 export interface FileTreeTransport {
-  readonly mode: 'sidecar' | 'mcp';
+  readonly mode: 'mcp';
   canAttachToChat(): boolean;
   canOpenNativeFile(): boolean;
   getAttachedPaths(): ReadonlySet<string>;
+  getAttachedCount(): number;
+  clearAttachedChat(): Promise<void>;
   call<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T>;
   openNativeFile(absPath: string): Promise<boolean>;
-  toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'>;
+  toggleAttachToChat(
+    payload: ChatAttachPayload,
+    opts?: { allowToggleOff?: boolean },
+  ): Promise<'attached' | 'updated' | 'detached' | 'unsupported'>;
   downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult>;
   setTabTitle(title: string | null): void;
   connect(handlers: TransportHandlers): Promise<void>;

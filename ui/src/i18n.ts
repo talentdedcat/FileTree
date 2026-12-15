@@ -79,6 +79,12 @@ export interface Messages {
   downloadZip: string;
   attachToChat: string;
   detachFromChat: string;
+  citeSelectionToChat: (range?: [number, number]) => string;
+  citeFileToChat: string;
+  copySelectionText: string;
+  clearCitedContext: (count: number) => string;
+  toastClearedContext: string;
+  toastDownloadSandboxBlocked: (absPath: string) => string;
   closeTab: string;
   closeOtherTabs: string;
   closeTabsRight: string;
@@ -215,8 +221,15 @@ const ZH: Messages = {
   openNativeTab: '在原生标签页打开',
   downloadLocal: '下载到本机',
   downloadZip: '打包下载 (.zip)',
-  attachToChat: '加入对话上下文（并复制路径）',
-  detachFromChat: '移出对话上下文',
+  attachToChat: '引用到对话上下文',
+  detachFromChat: '已引用（点击移除或追加选中行）',
+  citeSelectionToChat: (range) => (range ? `引用选中代码到对话 (L${range[0]}–L${range[1]})` : '引用选中代码到对话'),
+  citeFileToChat: '引用当前文件到对话',
+  copySelectionText: '复制选中内容',
+  clearCitedContext: (count) => `清空已引用上下文 (${count})`,
+  toastClearedContext: '已清空对话引用上下文',
+  toastDownloadSandboxBlocked: (absPath) =>
+    `Antigravity 沙箱拦截了本机保存弹窗，已复制远程路径（可在本机终端 scp 拉取：${absPath}）`,
   closeTab: '关闭',
   closeOtherTabs: '关闭其他',
   closeTabsRight: '关闭右侧',
@@ -265,10 +278,10 @@ const ZH: Messages = {
   toastDuplicated: (newRel) => `已创建副本 ${newRel}`,
   toastDeleted: (relPath) => `已删除 ${relPath}`,
   toastCopied: '已复制到剪贴板',
-  toastAttached: (name) => `已加入上下文并复制路径（${name}，可直接粘贴）`,
-  toastAttachedUpdated: (name) => `已更新上下文并复制路径（${name}）`,
-  toastDetached: (name) => `已从上下文移出 ${name}`,
-  toastAttachUnsupported: '已复制文件路径（在对话输入框 Ctrl/⌘+V 粘贴即可）',
+  toastAttached: (name) => `已引用 ${name} 到对话输入框`,
+  toastAttachedUpdated: (name) => `已更新对话输入框中的 ${name}`,
+  toastDetached: (name) => `已从对话输入框移出 ${name}`,
+  toastAttachUnsupported: '当前为全局视图未绑定对话，已复制 @路径（Ctrl/⌘+V 粘贴）',
   toastDownloaded: (name) => `已开始下载 ${name}`,
   toastNativeUnsupported: '当前视图不支持原生标签页打开',
   statusItems: (count) => `${count} 项`,
@@ -356,8 +369,15 @@ const EN: Messages = {
   openNativeTab: 'Open in native tab',
   downloadLocal: 'Download to local',
   downloadZip: 'Download .zip',
-  attachToChat: 'Add to chat context & copy path',
-  detachFromChat: 'Remove from chat context',
+  attachToChat: 'Cite in chat context',
+  detachFromChat: 'Cited (click to toggle or cite selection)',
+  citeSelectionToChat: (range) => (range ? `Cite selected lines in chat (L${range[0]}–L${range[1]})` : 'Cite selection in chat'),
+  citeFileToChat: 'Cite current file in chat',
+  copySelectionText: 'Copy selection',
+  clearCitedContext: (count) => `Clear cited context (${count})`,
+  toastClearedContext: 'Cleared cited chat context',
+  toastDownloadSandboxBlocked: (absPath) =>
+    `Antigravity sandbox blocked local save dialog — copied remote path for scp: ${absPath}`,
   closeTab: 'Close',
   closeOtherTabs: 'Close Others',
   closeTabsRight: 'Close to the Right',
@@ -406,10 +426,10 @@ const EN: Messages = {
   toastDuplicated: (newRel) => `Duplicated to ${newRel}`,
   toastDeleted: (relPath) => `Deleted ${relPath}`,
   toastCopied: 'Copied to clipboard',
-  toastAttached: (name) => `Added ${name} to context & copied @path`,
-  toastAttachedUpdated: (name) => `Updated ${name} in context & copied @path`,
-  toastDetached: (name) => `Removed ${name} from context`,
-  toastAttachUnsupported: 'Copied file path — paste into chat with Ctrl/⌘+V',
+  toastAttached: (name) => `Cited ${name} in chat composer`,
+  toastAttachedUpdated: (name) => `Updated ${name} in chat composer`,
+  toastDetached: (name) => `Removed ${name} from chat composer`,
+  toastAttachUnsupported: 'Global view has no bound chat — copied @path to clipboard',
   toastDownloaded: (name) => `Downloading ${name}`,
   toastNativeUnsupported: 'Native tab open unavailable on this surface',
   statusItems: (count) => `${count} items`,
