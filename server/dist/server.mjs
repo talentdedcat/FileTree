@@ -38256,7 +38256,7 @@ function createFileTreeServer(dataDir) {
   const prefsStore = new PrefsStore(dataDir);
   const server = new McpServer({
     name: "filetree",
-    version: "1.0.0"
+    version: "1.1.0"
   });
   server.registerResource(
     "FileTree App",

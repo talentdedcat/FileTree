@@ -55,7 +55,7 @@ function base64ToUint8Array(b64: string): Uint8Array {
 }
 
 export function createMcpTransport(): FileTreeTransport {
-  const app = new App({ name: 'FileTree', version: '1.0.0' }, {});
+  const app = new App({ name: 'FileTree', version: '1.1.0' }, {});
   let canUpdateContext = false;
   let canHostDownload = false;
   let receivedBootstrap = false;

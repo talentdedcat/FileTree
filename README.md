@@ -6,11 +6,11 @@
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="Antigravity Sidecar and MCP App" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP_App-2563eb?style=flat">
-    <img alt="release v1.0.0" src="https://img.shields.io/badge/release-v1.0.0-1683c7?style=flat">
+    <img alt="release v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
-  <p><strong>Right-hand Sidecar pane</strong> (instant load) · <strong>Git-ignore dimming &amp; italics</strong> · <strong>10 code themes + 5 folder palettes</strong></p>
+  <p><strong>Right-hand Sidecar pane</strong> (instant load) · <strong>Git-ignore dimming &amp; italics</strong> · <strong>10 VS Code themes + Material folders</strong> · <strong>Local download</strong></p>
 </div>
 
 FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
@@ -22,8 +22,8 @@ fast search, and full file management.
 
 ## Highlights
 
-- **Instant right-pane loading**: runs as a warm loopback Sidecar (`~58 KiB`
-  backend + `~112 KiB` classic IIFE UI, zero heavy editor/framework bundles)
+- **Instant right-pane loading**: runs as a warm loopback Sidecar (`~66 KiB`
+  backend + `~127 KiB` classic IIFE UI, zero heavy editor/framework bundles)
   with pre-warmed workspace cache and `GET`-based reads (`< 5 ms` warm
   bootstrap). Also ships a full-page sidebar MCP App entrypoint (`global`).
 - **Authentic Git-ignore styling**: evaluates every expanded directory via
@@ -34,16 +34,21 @@ fast search, and full file management.
     soft blur that sharpens on hover), **Hide Ignored**, or **Normal**.
   - Opening any ignored file displays the exact matching rule
     (`source:line:pattern`).
-- **VS Code-style icons &amp; customizable themes**:
+- **VS Code-style icons, folder styles &amp; full-surface themes**:
   - Crisp inline SVG file icons (Python, TypeScript/JavaScript, React, Rust,
     Go, C/C++, Java, Kotlin, Verilog/SystemVerilog/HDL, Shell, Git, Docker,
-    SQL, Markdown, JSON, YAML, Images, Lockfiles, PDF) and layered two-tone
-    semantic folders (including Python mini-badges on `__pycache__` / `.venv`).
-  - **10 code color themes** (`One Pro`, `Catppuccin`, `GitHub`, `Tokyo Night`,
-    `Dracula`, `Nord`, `Solarized`, `Gruvbox`, `Rosé Pine`, `VS Code+`) and
-    **5 folder palettes** (`Semantic`, `Vibrant`, `Pastel`, `Nordic`,
-    `Minimal`) with zero-flicker live swatch switching, automatically synced to
-    Antigravity's Light &amp; Dark themes.
+    SQL, Markdown, JSON, YAML, Images, Lockfiles, PDF) and **3 switchable
+    folder styles**: **Material Badges** (layered folders with 12 semantic
+    micro-emblems for `src`, `tests`, `docs`, `ui`, `server`, `scripts`,
+    `assets`, `config`, `.git`, `node_modules`, `dist`, `__pycache__`/`.venv`),
+    **Line Outline** (Symbols/Catppuccin style), and **Clean Soft**.
+  - **10 full-surface VS Code Light &amp; Dark themes** (`One Pro`,
+    `Catppuccin`, `Tokyo Night`, `VS Code+`, `GitHub`, `Nord`, `Rosé Pine`,
+    `Dracula`, `Gruvbox`, `Solarized`) coordinating sidebar, editor canvas,
+    gutter, borders, selection accent, and syntax tokens, paired with **5
+    folder palettes** (`Material`, `Catppuccin`, `Tokyo Vivid`, `Nord Frost`,
+    `Minimal Slate`) and zero-flicker live swatch switching automatically
+    synced to Antigravity's Light &amp; Dark host mode.
 - **35+ languages &amp; open-to-edit workflow**:
   - Stateful multi-line syntax highlighter supporting block comments
     (`/* ... */`, `<!-- ... -->`, `--[[ ... ]]`, `<# ... #>`, `{- ... -}`,
