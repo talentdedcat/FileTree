@@ -13,6 +13,8 @@ export interface ChatAttachPayload {
 }
 
 export interface DownloadOptions {
+  absPath?: string;
+  isDir?: boolean;
   inlineContent?: string;
   filename?: string;
   mimeType?: string;
@@ -22,8 +24,7 @@ export interface DownloadOptions {
 export interface DownloadResult {
   filename: string;
   isArchive: boolean;
-  via: 'picker' | 'browser' | 'host' | 'open_link' | 'sandbox_blocked';
-  port?: number;
+  via: 'picker' | 'browser' | 'host' | 'native_tab' | 'unavailable';
   cancelled?: boolean;
 }
 
@@ -40,6 +41,7 @@ export interface FileTreeTransport {
   readonly mode: 'mcp';
   canAttachToChat(): boolean;
   canOpenNativeFile(): boolean;
+  canDirectDownload(): boolean;
   getAttachedCount(): number;
   clearAttachedChat(): Promise<void>;
   call<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T>;

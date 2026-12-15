@@ -74,18 +74,17 @@ search, and full file management.
     to path, duplicate, copy `@relPath` or absolute path, safe delete
     (recursive confirmation showing child count), and `Ctrl/Cmd+P` fuzzy
     filename (`git ls-files`) + text content (`git grep -z`) search.
-  - **Direct local Save-As download** (single files or auto-zipped `.zip`
-    folders): uses a loopback-only (`127.0.0.1:18765`) single-use random-token
-    Save-As link opened via Antigravity's `app.openLink()` so your local
-    browser can invoke the native OS folder picker (`showSaveFilePicker`)
-    outside the sandboxed iframe. On **Remote SSH**, add one line
-    `LocalForward 18765 127.0.0.1:18765` to your local `~/.ssh/config` host
-    entry (customizable via `FILETREE_DOWNLOAD_PORT`).
-  - **Zero-command sequential chat context pills**: clicking the citation
-    button on files/folders or right-clicking selected code inside the editor
-    (`Cite selected lines`) appends each path/line-range directly into the
-    chat composer via Antigravity's `updateModelContext` API (each item renders
-    as its own visible pill on your next message, never sending a command).
+  - **Zero-config local download**: automatically uses the MCP Apps standard
+    `ui/download-file` host dialog whenever supported by the host; on current
+    Antigravity Desktop (including Remote SSH) where `ui/download-file` is not
+    yet exposed, file downloads seamlessly open the file in Antigravity's native
+    tab via `toggle-aux-pane` with zero SSH configuration.
+  - **One-shot sequential chat context pills &amp; floating selection chip**:
+    clicking the citation button on files/folders, right-clicking selected code,
+    or clicking the floating **`Cite Lstart–end`** chip at the top-right corner
+    of any code selection appends each item directly into the chat composer via
+    Antigravity's `updateModelContext` API (never sending a command and never
+    leaving sticky highlights).
 
 ## Requirements
 
@@ -116,8 +115,7 @@ agy plugin install ./FileTree
 1. Enable **FileTree** under **Customizations > Installed** (takes effect live,
    no restart required).
 2. Open **FileTree** in the right-hand auxiliary pane from the **+** tab menu
-   or click the chat pill `[FileTree](sidecar://filetree/explorer/)` (or open
-   the full-page view from the left sidebar).
+   or **Overview > Plugins** (or open the full-page view from the left sidebar).
 3. Click any folder to expand lazily, click any text file to view and edit
    immediately, or click any parent folder segment in the file breadcrumb to
    jump directly to that directory in the tree.
@@ -139,17 +137,14 @@ agy plugin install ./FileTree
 
 ## Privacy &amp; safety
 
-- Everything runs locally with zero telemetry, analytics, or outbound network
-  calls.
-- The Sidecar HTTP server binds strictly to loopback (`127.0.0.1`) and enforces
-  `X-Sidecar-Token` authentication on all write/mutation endpoints.
+- Everything runs locally over stdio MCP with zero telemetry, analytics, or
+  outbound network calls, and opens no listening network ports.
 - All file operations enforce workspace root containment, reject NUL bytes and
   path traversal (`..`), refuse deletion of `/` or `$HOME`, preserve symlinks on
   write, use atomic writes with `mtime` conflict detection, and cap binary/large
   file previews to keep memory usage bounded.
 - Persistent preferences are stored atomically with `0600` permissions inside
-  Antigravity's plugin/sidecar data directory (`${PLUGIN_DATA}` /
-  `${ANTIGRAVITY_EXECUTABLE_DATA_DIR}`).
+  Antigravity's plugin data directory (`${PLUGIN_DATA}`).
 
 ## Development
 
@@ -157,10 +152,10 @@ agy plugin install ./FileTree
 # Install dev/build dependencies (esbuild, MCP SDKs, zod)
 npm install
 
-# Rebuild Sidecar backend, Sidecar IIFE UI, MCP server, and MCP App HTML
+# Rebuild MCP server bundle and self-contained MCP App HTML
 npm run build
 
-# Run end-to-end MCP, Sidecar HTTP, Git-ignore, and syntax highlighter tests
+# Run end-to-end MCP, Git-ignore, and syntax highlighter tests
 npm test
 
 # Validate plugin manifest and components

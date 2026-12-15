@@ -15,7 +15,6 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod/v4';
-import { LoopbackDownloadBridge } from './download_http.js';
 import {
   createEntry,
   deleteEntry,
@@ -97,7 +96,6 @@ function parseDataDir(argv: string[]): string {
 
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
-  const downloadBridge = new LoopbackDownloadBridge();
   const WARM_BOOTSTRAP_TTL_MS = 4000;
   let warmBootstrap: { at: number; root: string; payload: Record<string, unknown> } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
@@ -668,53 +666,6 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
   );
 
-  server.registerTool(
-    'app_prepare_download_link',
-    {
-      description: 'Stage a workspace file (or zipped folder) on a loopback one-time HTTP link for local browser Save-As download.',
-      inputSchema: z.object({
-        root: z.string().min(1),
-        relPath: z.string().default(''),
-        filename: z.string().optional(),
-        inlineContent: z.string().optional(),
-        mimeType: z.string().optional(),
-      }),
-      _meta: APP_ONLY_META,
-    },
-    async ({ root, relPath, filename, inlineContent, mimeType }) => {
-      try {
-        if (typeof inlineContent === 'string') {
-          const validRoot = validateRootDir(root);
-          const { absPath } = resolveInsideRoot(validRoot, relPath);
-          const safeName = filename?.trim() || path.basename(absPath) || 'download.txt';
-          const staged = await downloadBridge.stageDownload({
-            filename: safeName,
-            mimeType: mimeType || 'text/plain; charset=utf-8',
-            data: Buffer.from(inlineContent, 'utf8'),
-            isArchive: false,
-          });
-          return okResult('ok', { kind: 'download_link', ...staged });
-        }
-        const dl = await prepareDownloadEntry(root, relPath, { maxBytes: 50 * 1024 * 1024 });
-        const staged = await downloadBridge.stageDownload({
-          filename: filename?.trim() || dl.filename,
-          mimeType: dl.mimeType,
-          data: dl.data,
-          isArchive: dl.isArchive,
-        });
-        return okResult('ok', { kind: 'download_link', ...staged, fileCount: dl.fileCount });
-      } catch (err) {
-        return errResult(err);
-      }
-    },
-  );
-
-  const origClose = server.close.bind(server);
-  server.close = async () => {
-    await downloadBridge.close().catch(() => {});
-    await origClose();
-  };
-
   return server;
 }
 
@@ -722,9 +673,6 @@ async function main() {
   const dataDir = parseDataDir(process.argv.slice(2));
   const server = createFileTreeServer(dataDir);
   const transport = new StdioServerTransport();
-  transport.onclose = () => {
-    void server.close().catch(() => {});
-  };
   await server.connect(transport);
 }
 

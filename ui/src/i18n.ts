@@ -76,6 +76,7 @@ export interface Messages {
   copyRelPath: string;
   openNativeTab: string;
   downloadLocal: string;
+  downloadViaNative: string;
   downloadZip: string;
   attachToChat: string;
   citeSelectionToChat: (range?: [number, number]) => string;
@@ -85,8 +86,8 @@ export interface Messages {
   clearCitedContext: (count: number) => string;
   toastAlreadyCited: (name: string) => string;
   toastClearedContext: string;
-  toastDownloadOpenLink: (name: string, port: number) => string;
-  toastDownloadSandboxBlocked: (absPath: string) => string;
+  toastDownloadNativeTab: (name: string) => string;
+  toastDownloadUnavailable: string;
   closeTab: string;
   closeOtherTabs: string;
   closeTabsRight: string;
@@ -221,6 +222,7 @@ const ZH: Messages = {
   copyRelPath: '复制 @相对路径',
   openNativeTab: '在原生标签页打开',
   downloadLocal: '下载到本机',
+  downloadViaNative: '通过原生标签页下载到本机',
   downloadZip: '打包下载 (.zip)',
   attachToChat: '引用到对话上下文',
   citeSelectionToChat: (range) => (range ? `引用选中代码到对话 (L${range[0]}–L${range[1]})` : '引用选中代码到对话'),
@@ -230,10 +232,8 @@ const ZH: Messages = {
   clearCitedContext: (count) => `清空已引用上下文 (${count})`,
   toastAlreadyCited: (name) => `${name} 已在本次对话引用中`,
   toastClearedContext: '已清空对话引用上下文',
-  toastDownloadOpenLink: (name, port) =>
-    `已在本机浏览器打开 ${name} 的保存窗口（远程 SSH 需一次配置 LocalForward ${port} 127.0.0.1:${port}）`,
-  toastDownloadSandboxBlocked: (absPath) =>
-    `Antigravity 沙箱拦截了本机保存弹窗，已复制远程路径（可在本机终端 scp 拉取：${absPath}）`,
+  toastDownloadNativeTab: (name) => `已在原生标签页打开 ${name}，点右上角下载即可保存到本机`,
+  toastDownloadUnavailable: '当前宿主暂未向插件开放直下接口，请在对话右侧栏打开后通过原生标签页下载',
   closeTab: '关闭',
   closeOtherTabs: '关闭其他',
   closeTabsRight: '关闭右侧',
@@ -371,6 +371,7 @@ const EN: Messages = {
   copyRelPath: 'Copy @relative path',
   openNativeTab: 'Open in native tab',
   downloadLocal: 'Download to local',
+  downloadViaNative: 'Download locally via native tab',
   downloadZip: 'Download .zip',
   attachToChat: 'Cite in chat context',
   citeSelectionToChat: (range) => (range ? `Cite selected lines in chat (L${range[0]}–L${range[1]})` : 'Cite selection in chat'),
@@ -380,10 +381,8 @@ const EN: Messages = {
   clearCitedContext: (count) => `Clear cited context (${count})`,
   toastAlreadyCited: (name) => `${name} is already cited in this turn`,
   toastClearedContext: 'Cleared cited chat context',
-  toastDownloadOpenLink: (name, port) =>
-    `Opened ${name} save picker in your browser (Remote SSH: add LocalForward ${port} 127.0.0.1:${port})`,
-  toastDownloadSandboxBlocked: (absPath) =>
-    `Antigravity sandbox blocked local save dialog — copied remote path for scp: ${absPath}`,
+  toastDownloadNativeTab: (name) => `Opened ${name} in native tab — click Download there to save locally`,
+  toastDownloadUnavailable: 'Host does not expose direct plugin downloads yet — open in the side pane to save via native tab',
   closeTab: 'Close',
   closeOtherTabs: 'Close Others',
   closeTabsRight: 'Close to the Right',

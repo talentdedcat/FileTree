@@ -3760,7 +3760,7 @@ var require_schemes = __commonJS({
       urnComponent.nss = (uuidComponent.uuid || "").toLowerCase();
       return urnComponent;
     }
-    var http2 = (
+    var http = (
       /** @type {SchemeHandler} */
       {
         scheme: "http",
@@ -3773,7 +3773,7 @@ var require_schemes = __commonJS({
       /** @type {SchemeHandler} */
       {
         scheme: "https",
-        domainHost: http2.domainHost,
+        domainHost: http.domainHost,
         parse: httpParse,
         serialize: httpSerialize
       }
@@ -3817,7 +3817,7 @@ var require_schemes = __commonJS({
     var SCHEMES = (
       /** @type {Record<SchemeName, SchemeHandler>} */
       {
-        http: http2,
+        http,
         https,
         ws,
         wss,
@@ -36661,355 +36661,6 @@ var StdioServerTransport = class {
 // node_modules/@modelcontextprotocol/ext-apps/dist/src/server/index.js
 var L = "text/html;profile=mcp-app";
 
-// server/src/download_http.ts
-import crypto from "node:crypto";
-import http from "node:http";
-var DEFAULT_DOWNLOAD_PORT = 18765;
-var TOKEN_TTL_MS = 12e4;
-var IDLE_SHUTDOWN_MS = 18e4;
-function escapeHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-function renderSavePage(token, item) {
-  const safeName = escapeHtml(item.filename);
-  const safeSize = formatSize(item.data.length);
-  const rawUrl = `/raw/${encodeURIComponent(token)}`;
-  const jsFilename = JSON.stringify(item.filename);
-  const jsRawUrl = JSON.stringify(rawUrl);
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeName} \xB7 FileTree</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #f6f7f9;
-      --card: #ffffff;
-      --bd: #d8dee4;
-      --txt: #1f2328;
-      --sub: #57606a;
-      --accent: #2563eb;
-      --accent-h: #1d4ed8;
-      --ok: #16a34a;
-      --err: #dc2626;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #181a1f;
-        --card: #21252b;
-        --bd: #323842;
-        --txt: #e6edf3;
-        --sub: #9da5b4;
-        --accent: #3b82f6;
-        --accent-h: #60a5fa;
-        --ok: #4ade80;
-        --err: #f87171;
-      }
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--bg);
-      color: var(--txt);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 20px;
-    }
-    .card {
-      width: 100%;
-      max-width: 360px;
-      background: var(--card);
-      border: 1px solid var(--bd);
-      border-radius: 12px;
-      padding: 22px 20px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      text-align: center;
-    }
-    .name {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 14px;
-      font-weight: 600;
-      word-break: break-all;
-    }
-    .meta { font-size: 12px; color: var(--sub); }
-    .btn {
-      width: 100%;
-      height: 38px;
-      border: none;
-      border-radius: 8px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.12s ease;
-    }
-    .btn:hover:not(:disabled) { background: var(--accent-h); }
-    .btn:disabled { opacity: 0.6; cursor: default; }
-    .link {
-      font-size: 12px;
-      color: var(--sub);
-      text-decoration: none;
-    }
-    .link:hover { color: var(--txt); text-decoration: underline; }
-    .status { font-size: 12.5px; min-height: 18px; color: var(--sub); }
-    .status.ok { color: var(--ok); font-weight: 600; }
-    .status.err { color: var(--err); }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="name">${safeName}</div>
-    <div class="meta">${safeSize}</div>
-    <button class="btn" id="save-btn" autofocus>\u9009\u62E9\u4FDD\u5B58\u6587\u4EF6\u5939</button>
-    <a class="link" id="direct-link" href="${escapeHtml(rawUrl)}" download="${safeName}">\u76F4\u63A5\u4E0B\u8F7D\u5230\u9ED8\u8BA4\u76EE\u5F55</a>
-    <div class="status" id="status"></div>
-  </div>
-  <script>
-    (function () {
-      var filename = ${jsFilename};
-      var rawUrl = ${jsRawUrl};
-      var btn = document.getElementById('save-btn');
-      var statusEl = document.getElementById('status');
-
-      function setStatus(text, cls) {
-        statusEl.textContent = text;
-        statusEl.className = 'status' + (cls ? ' ' + cls : '');
-      }
-
-      if (typeof window.showSaveFilePicker !== 'function') {
-        btn.style.display = 'none';
-        setStatus('\u6B63\u5728\u4E0B\u8F7D\u2026', '');
-        window.location.href = rawUrl;
-        return;
-      }
-
-      async function saveWithPicker() {
-        btn.disabled = true;
-        setStatus('');
-        try {
-          var handle = await window.showSaveFilePicker({
-            suggestedName: filename,
-            startIn: 'downloads',
-          });
-          setStatus('\u6B63\u5728\u5199\u5165\u6587\u4EF6\u2026', '');
-          var res = await fetch(rawUrl);
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          var blob = await res.blob();
-          var writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          setStatus('\u2713 \u5DF2\u4FDD\u5B58\uFF1A' + (handle.name || filename), 'ok');
-          setTimeout(function () { window.close(); }, 900);
-        } catch (err) {
-          btn.disabled = false;
-          if (err && err.name === 'AbortError') {
-            setStatus('\u5DF2\u53D6\u6D88\u4FDD\u5B58', '');
-            return;
-          }
-          setStatus(err && err.message ? err.message : '\u4FDD\u5B58\u5931\u8D25', 'err');
-        }
-      }
-
-      btn.addEventListener('click', saveWithPicker);
-      window.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' && !btn.disabled) {
-          ev.preventDefault();
-          saveWithPicker();
-        }
-      });
-    })();
-  </script>
-</body>
-</html>
-`;
-}
-var LoopbackDownloadBridge = class {
-  server = null;
-  port = 0;
-  tokens = /* @__PURE__ */ new Map();
-  idleTimer = null;
-  startPromise = null;
-  preferredPort() {
-    const raw = process.env.FILETREE_DOWNLOAD_PORT;
-    if (raw !== void 0 && raw.trim() !== "") {
-      const n = Number(raw);
-      if (Number.isInteger(n) && n >= 0 && n <= 65535) return n;
-    }
-    return DEFAULT_DOWNLOAD_PORT;
-  }
-  pruneExpired() {
-    const now = Date.now();
-    for (const [k, v] of this.tokens.entries()) {
-      if (v.expiresAt <= now) {
-        this.tokens.delete(k);
-      }
-    }
-  }
-  bumpIdleTimer() {
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => {
-      this.pruneExpired();
-      if (this.tokens.size === 0) {
-        void this.close();
-      } else {
-        this.bumpIdleTimer();
-      }
-    }, IDLE_SHUTDOWN_MS);
-    this.idleTimer.unref?.();
-  }
-  listenOnPort(srv, port) {
-    return new Promise((resolve, reject) => {
-      const onError = (err) => {
-        srv.off("listening", onListen);
-        reject(err);
-      };
-      const onListen = () => {
-        srv.off("error", onError);
-        const addr = srv.address();
-        resolve(addr?.port ?? port);
-      };
-      srv.once("error", onError);
-      srv.once("listening", onListen);
-      srv.listen(port, "127.0.0.1");
-    });
-  }
-  async ensureStarted() {
-    if (this.server && this.port > 0) return this.port;
-    if (this.startPromise) return this.startPromise;
-    this.startPromise = (async () => {
-      const srv = http.createServer((req, res) => {
-        this.handleRequest(req, res);
-      });
-      const pref = this.preferredPort();
-      let boundPort;
-      try {
-        boundPort = await this.listenOnPort(srv, pref);
-      } catch (err) {
-        const code = err?.code;
-        if (pref !== 0 && (code === "EADDRINUSE" || code === "EACCES")) {
-          boundPort = await this.listenOnPort(srv, 0);
-        } else {
-          throw err;
-        }
-      }
-      this.server = srv;
-      this.port = boundPort;
-      this.bumpIdleTimer();
-      return boundPort;
-    })().finally(() => {
-      this.startPromise = null;
-    });
-    return this.startPromise;
-  }
-  handleRequest(req, res) {
-    this.pruneExpired();
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Method Not Allowed");
-      return;
-    }
-    const url2 = new URL(req.url || "/", `http://127.0.0.1:${this.port}`);
-    const match = /^\/(save|raw)\/([a-f0-9]{64})$/.exec(url2.pathname);
-    if (!match) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Not Found");
-      return;
-    }
-    const [, route, token] = match;
-    const item = this.tokens.get(token);
-    if (!item || item.expiresAt <= Date.now()) {
-      this.tokens.delete(token);
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Download link expired or already used.");
-      return;
-    }
-    this.bumpIdleTimer();
-    if (route === "save") {
-      const html = renderSavePage(token, item);
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
-      });
-      res.end(req.method === "HEAD" ? void 0 : html);
-      return;
-    }
-    const asciiName = item.filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-    const utf8Name = encodeURIComponent(item.filename);
-    item.downloads += 1;
-    if (item.downloads >= 2) {
-      this.tokens.delete(token);
-    } else {
-      item.expiresAt = Math.min(item.expiresAt, Date.now() + 2e4);
-    }
-    res.writeHead(200, {
-      "Content-Type": item.mimeType,
-      "Content-Length": String(item.data.length),
-      "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff"
-    });
-    res.end(req.method === "HEAD" ? void 0 : item.data);
-  }
-  /**
-   * Stage one file or archive buffer under a cryptographically random token
-   * and return its loopback URL for Antigravity's app.openLink().
-   */
-  async stageDownload(params) {
-    this.pruneExpired();
-    while (this.tokens.size >= 6) {
-      const oldest = this.tokens.keys().next().value;
-      if (oldest) this.tokens.delete(oldest);
-      else break;
-    }
-    const port = await this.ensureStarted();
-    const token = crypto.randomBytes(32).toString("hex");
-    this.tokens.set(token, {
-      filename: params.filename,
-      mimeType: params.mimeType,
-      data: params.data,
-      isArchive: params.isArchive,
-      expiresAt: Date.now() + TOKEN_TTL_MS,
-      downloads: 0
-    });
-    this.bumpIdleTimer();
-    return {
-      url: `http://127.0.0.1:${port}/save/${token}`,
-      port,
-      filename: params.filename,
-      size: params.data.length,
-      isArchive: params.isArchive
-    };
-  }
-  async close() {
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    this.tokens.clear();
-    const srv = this.server;
-    this.server = null;
-    this.port = 0;
-    if (!srv) return;
-    await new Promise((resolve) => srv.close(() => resolve()));
-  }
-};
-
 // server/src/fs_ops.ts
 import fs2 from "node:fs/promises";
 import os from "node:os";
@@ -38597,7 +38248,6 @@ function parseDataDir(argv) {
 }
 function createFileTreeServer(dataDir) {
   const prefsStore = new PrefsStore(dataDir);
-  const downloadBridge = new LoopbackDownloadBridge();
   const WARM_BOOTSTRAP_TTL_MS = 4e3;
   let warmBootstrap = null;
   let inFlightBootstrap = null;
@@ -39123,62 +38773,12 @@ function createFileTreeServer(dataDir) {
       }
     }
   );
-  server.registerTool(
-    "app_prepare_download_link",
-    {
-      description: "Stage a workspace file (or zipped folder) on a loopback one-time HTTP link for local browser Save-As download.",
-      inputSchema: external_exports.object({
-        root: external_exports.string().min(1),
-        relPath: external_exports.string().default(""),
-        filename: external_exports.string().optional(),
-        inlineContent: external_exports.string().optional(),
-        mimeType: external_exports.string().optional()
-      }),
-      _meta: APP_ONLY_META
-    },
-    async ({ root, relPath, filename, inlineContent, mimeType }) => {
-      try {
-        if (typeof inlineContent === "string") {
-          const validRoot = validateRootDir(root);
-          const { absPath } = resolveInsideRoot(validRoot, relPath);
-          const safeName = filename?.trim() || path4.basename(absPath) || "download.txt";
-          const staged2 = await downloadBridge.stageDownload({
-            filename: safeName,
-            mimeType: mimeType || "text/plain; charset=utf-8",
-            data: Buffer.from(inlineContent, "utf8"),
-            isArchive: false
-          });
-          return okResult("ok", { kind: "download_link", ...staged2 });
-        }
-        const dl = await prepareDownloadEntry(root, relPath, { maxBytes: 50 * 1024 * 1024 });
-        const staged = await downloadBridge.stageDownload({
-          filename: filename?.trim() || dl.filename,
-          mimeType: dl.mimeType,
-          data: dl.data,
-          isArchive: dl.isArchive
-        });
-        return okResult("ok", { kind: "download_link", ...staged, fileCount: dl.fileCount });
-      } catch (err) {
-        return errResult(err);
-      }
-    }
-  );
-  const origClose = server.close.bind(server);
-  server.close = async () => {
-    await downloadBridge.close().catch(() => {
-    });
-    await origClose();
-  };
   return server;
 }
 async function main() {
   const dataDir = parseDataDir(process.argv.slice(2));
   const server = createFileTreeServer(dataDir);
   const transport = new StdioServerTransport();
-  transport.onclose = () => {
-    void server.close().catch(() => {
-    });
-  };
   await server.connect(transport);
 }
 function isMainModule() {

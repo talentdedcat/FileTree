@@ -31,8 +31,8 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
   - 内置 **Markdown** 实时预览（含代码块语言标题条）、**CSV / TSV** 粘性表头表格视图、**图片画廊**（实时 `W × H px` 分辨率 + 棋盘格/浅底/深底切换）、二进制文件卡片、Git **变更** 标签页、行内 **Diff** 视图及可点击路径面包屑。
 - **完整文件管理、远程直下本机与零指令上下文粘贴**：
   - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
-  - **本机原生选目录下载（突破 iframe 沙箱限制）**：通过仅监听回环（`127.0.0.1:18765`）的一次性 256 位随机令牌链接配合 Antigravity 官方 `app.openLink()`，在本机浏览器顶层安全上下文打开极简「选择保存文件夹」页面，直接调起系统原生 `showSaveFilePicker` 选本机目录保存单文件或 `.zip` 文件夹。**远程 SSH** 只需在本地 `~/.ssh/config` 对应主机下添加一行 `LocalForward 18765 127.0.0.1:18765` 即可全程加密直下本机（可通过 `FILETREE_DOWNLOAD_PORT` 自定义端口）。
-  - **无指令直接依次引用到对话输入框**：通过 Antigravity 官方 `updateModelContext` 接口，点击文件/文件夹引用按钮或在编辑器中**选中代码后右键 →「引用选中代码到对话」**，每个文件或代码行范围会依次作为独立胶囊直接出现在 Gemini 输入框上方，绝不自动发送指令；同时支持一键复制 `@路径` 与直接拖拽。
+  - **零配置本机下载**：优先调用 MCP Apps 标准 `ui/download-file` 宿主原生保存弹窗；在当前 Antigravity Desktop（含远程 SSH）尚未开放该能力时，单文件下载自动通过官方 `toggle-aux-pane` 在原生标签页打开文件以便零配置直接保存到本机，无需任何 SSH 端口转发设置。
+  - **按次引用到对话输入框 & 选区右上角悬浮小标**：通过 Antigravity 官方 `updateModelContext` 接口，点击文件/文件夹引用按钮、右键选中代码，或直接点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可把路径/代码片段按次加入 Gemini 输入框上方，不自动发指令、不常亮残留、不重复添加。
 
 ## 环境要求
 
@@ -60,7 +60,7 @@ agy plugin install ./FileTree
 ## 使用方式
 
 1. 在 **Customizations > Installed** 中启用 **FileTree**（热生效，无需重启）。
-2. 在右侧辅助栏点击 **`+`** 菜单选择 **FileTree**，或在对话中点击 `[FileTree](sidecar://filetree/explorer/)` 胶囊入口立即打开（也可从左侧栏打开全页视图）。
+2. 在右侧辅助栏点击 **`+`** 菜单或 **Overview > Plugins** 选择 **FileTree** 立即打开（也可从左侧栏打开全页视图）。
 3. 点击文件夹懒加载展开，点击任意文本文件立即查看与编辑；点击文件顶部路径面包屑中的任意上级目录名即可直接返回并定位到该目录。
 4. 点击右上角设置图标可随时切换 **10 套代码主题**、**5 套文件夹配色**、**Git Ignore 显示模式 / 斜体 / 柔焦模糊 / 透明度**、排序规则、隐藏文件显示及 **中文 / EN** 界面语言。
 
@@ -78,10 +78,9 @@ agy plugin install ./FileTree
 
 ## 隐私与安全
 
-- 完全本地运行，无任何遥测、统计或外部网络请求。
-- Sidecar HTTP 服务严格仅监听回环地址 `127.0.0.1`，所有写操作接口均强制校验 `X-Sidecar-Token`。
+- 完全通过本地 stdio MCP 运行，不监听任何网络端口，无任何遥测、统计或外部网络请求。
 - 所有文件操作均校验工作区路径边界，拦截 NUL 字符与 `..` 路径穿越，禁止删除 `/` 或 `$HOME`，写入时保护符号链接不破坏原链接，采用原子写入与 `mtime` 磁盘冲突检测，并对二进制与大文件做安全截断保护。
-- 用户偏好以 `0600` 权限原子持久化在 Antigravity 分配的数据目录（`${PLUGIN_DATA}` / `${ANTIGRAVITY_EXECUTABLE_DATA_DIR}`）中。
+- 用户偏好以 `0600` 权限原子持久化在 Antigravity 分配的插件数据目录（`${PLUGIN_DATA}`）中。
 
 ## 本地开发
 
@@ -89,10 +88,10 @@ agy plugin install ./FileTree
 # 安装构建与测试依赖
 npm install
 
-# 重新编译 Sidecar 后端、Sidecar IIFE 前端、MCP 服务端与 MCP App HTML
+# 重新编译 MCP 服务端与单文件 MCP App HTML
 npm run build
 
-# 运行端到端 MCP、Sidecar HTTP、Git Ignore 与语法高亮测试
+# 运行端到端 MCP、Git Ignore 与语法高亮测试
 npm test
 
 # 严格校验插件规范
