@@ -10,7 +10,11 @@ export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 check_node_version() {
   local bin="$1"
   [[ -x "${bin}" ]] || return 1
-  "${bin}" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' >/dev/null 2>&1
+  local ver major
+  ver="$("${bin}" -v 2>/dev/null || true)"
+  ver="${ver#v}"
+  major="${ver%%.*}"
+  [[ "${major}" =~ ^[0-9]+$ ]] && (( major >= 18 ))
 }
 
 find_node() {

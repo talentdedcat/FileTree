@@ -103,6 +103,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
   assert.ok(appTools.some((x) => x.name === 'app_bootstrap'), 'app_bootstrap fallback must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
+  assert.equal(appTools.some((x) => x.name === 'app_download_entry'), false, 'download tool must not be registered');
   assert.ok(appTools.length >= 11, 'expected all app-only tools');
   for (const tool of appTools) {
     assert.deepEqual(tool._meta?.ui?.visibility, ['app'], `${tool.name} must be app-only`);
@@ -119,7 +120,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(html.includes('.sel-float-btn') && html.includes('.just-cited'), 'UI HTML must include floating cite chip and transient flash styles');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 10 * 1024 * 1024, 'UI HTML must be under 10 MiB');
+  assert.ok(Buffer.byteLength(html, 'utf8') < 550 * 1024, `UI HTML should stay compact (<550 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
@@ -293,42 +294,6 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     cjkSearch.structuredContent.contentMatches.some((m) => m.relPath === 'sub/中文笔记.txt' && m.line === 1),
     'git grep -z must return unquoted UTF-8 CJK paths',
   );
-
-  // 6b. MCP Download (binary file exact bytes + folder .zip archive + escape rejection)
-  const dlBin = await client.callTool({
-    name: 'app_download_entry',
-    arguments: { root: repoDir, relPath: 'sample.bin' },
-  });
-  assert.equal(dlBin.isError, undefined);
-  assert.equal(dlBin.structuredContent.filename, 'sample.bin');
-  assert.equal(dlBin.structuredContent.isArchive, false);
-  assert.deepEqual(
-    Buffer.from(dlBin.structuredContent.base64, 'base64'),
-    Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]),
-    'binary download must preserve exact raw bytes',
-  );
-
-  const dlFolder = await client.callTool({
-    name: 'app_download_entry',
-    arguments: { root: repoDir, relPath: 'sub' },
-  });
-  assert.equal(dlFolder.isError, undefined);
-  assert.equal(dlFolder.structuredContent.filename, 'sub.zip');
-  assert.equal(dlFolder.structuredContent.isArchive, true);
-  const mcpZipBuf = Buffer.from(dlFolder.structuredContent.base64, 'base64');
-  assert.equal(mcpZipBuf.readUInt32LE(0), 0x04034b50, 'folder download must start with valid ZIP local header');
-  const zipCheckOut = execFileSync(
-    'python3',
-    ['-c', 'import io, sys, zipfile; z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print("\\n".join(sorted(z.namelist())))'],
-    { input: mcpZipBuf, encoding: 'utf8' },
-  );
-  assert.ok(zipCheckOut.includes('sub/keep.txt') && zipCheckOut.includes('sub/中文笔记.txt'));
-
-  const dlEscape = await client.callTool({
-    name: 'app_download_entry',
-    arguments: { root: repoDir, relPath: '../../etc/passwd' },
-  });
-  assert.equal(dlEscape.isError, true);
 
   // 7. Preferences persistence (including code & folder themes + new VS Code folder styles)
   const prefRes = await client.callTool({

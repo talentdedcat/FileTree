@@ -14,6 +14,40 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
+// Zod v4 re-exports 63 human-language error locale packs (~258 KiB minified) via locales/index.js.
+// Keep only the default English locale so the UI HTML and server bundle stay ultra-lightweight.
+const pruneZodLocalesPlugin = {
+  name: 'prune-zod-locales',
+  setup(b) {
+    b.onLoad({ filter: /zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, (args) => ({
+      contents: 'export { default as en } from "./en.js";\n',
+      loader: 'js',
+      resolveDir: path.dirname(args.path),
+    }));
+  },
+};
+
+// The browser UI never converts Zod schemas to/from JSON Schema; stub those converters in the UI bundle only.
+const pruneUiZodJsonSchemaPlugin = {
+  name: 'prune-ui-zod-json-schema',
+  setup(b) {
+    b.onLoad({ filter: /zod[\\/]v4[\\/]classic[\\/]from-json-schema\.js$/ }, () => ({
+      contents: 'export function fromJSONSchema() { throw new Error("fromJSONSchema not bundled in UI"); }\n',
+      loader: 'js',
+    }));
+    b.onLoad({ filter: /zod[\\/]v4[\\/]core[\\/]json-schema-processors\.js$/ }, () => ({
+      contents:
+        'export const allProcessors = {};\nexport function toJSONSchema() { throw new Error("toJSONSchema not bundled in UI"); }\n',
+      loader: 'js',
+    }));
+    b.onLoad({ filter: /zod[\\/]v4[\\/]core[\\/]json-schema-generator\.js$/ }, () => ({
+      contents:
+        'export class JSONSchemaGenerator {}\nexport function toJSONSchema() { throw new Error("toJSONSchema not bundled in UI"); }\n',
+      loader: 'js',
+    }));
+  },
+};
+
 async function buildMcpServer() {
   const entry = path.join(rootDir, 'server', 'src', 'server.ts');
   const outfile = path.join(rootDir, 'server', 'dist', 'server.mjs');
@@ -26,7 +60,8 @@ async function buildMcpServer() {
     platform: 'node',
     format: 'esm',
     target: ['node20'],
-    minify: false,
+    minify: true,
+    plugins: [pruneZodLocalesPlugin],
     banner: {
       js: 'import { createRequire as __ftCreateRequire } from "node:module"; const require = __ftCreateRequire(import.meta.url);',
     },
@@ -59,6 +94,7 @@ async function buildMcpUi(minifiedCss) {
     minify: true,
     format: 'iife',
     target: ['es2020'],
+    plugins: [pruneZodLocalesPlugin, pruneUiZodJsonSchemaPlugin],
     write: false,
   });
 

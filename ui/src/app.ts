@@ -1341,65 +1341,6 @@ function updateSelectionFloat(): void {
   });
 }
 
-function downloadEntryDirect(
-  relPath: string,
-  absPath: string,
-  opts: { filename: string; isDir?: boolean; inlineContent?: string; mimeType?: string },
-): void {
-  // Call downloadEntry synchronously inside the click gesture so showSaveFilePicker receives user activation.
-  void activeTransport
-    .downloadEntry(state.root, relPath, {
-      absPath,
-      isDir: opts.isDir,
-      filename: opts.filename,
-      inlineContent: opts.inlineContent,
-      mimeType: opts.mimeType,
-      preferSavePicker: true,
-    })
-    .then((res) => {
-      if (res.cancelled) return;
-      if (res.via === 'host' || res.via === 'picker') {
-        showToast(t().toastDownloadedPicker(res.filename), 'ok');
-      } else if (res.via === 'native_tab') {
-        showToast(t().toastDownloadNativeTab(res.filename), 'info', 3400);
-      } else if (res.via === 'unavailable') {
-        showToast(t().toastDownloadUnavailable, 'info', 3800);
-      } else {
-        showToast(t().toastDownloadedBrowser(res.filename), 'ok');
-      }
-    })
-    .catch((err) => {
-      showToast(err instanceof Error ? err.message : String(err), 'err');
-    });
-}
-
-function downloadTreeEntry(entry: TreeEntry): void {
-  const isFolder = isDirEntry(entry);
-  const matchingTab = state.openTabs.find((tab) => tab.absPath === entry.absPath);
-  const isDirtyOpen = Boolean(matchingTab?.dirty && matchingTab.file.fileKind === 'text');
-  const draft = matchingTab?.absPath === state.activeTabPath ? state.editDraft : matchingTab?.editDraft;
-  downloadEntryDirect(entry.relPath, entry.absPath, {
-    filename: isFolder ? `${entry.name}.zip` : entry.name,
-    isDir: isFolder,
-    inlineContent: isDirtyOpen ? draft : undefined,
-    mimeType: isDirtyOpen ? 'text/plain; charset=utf-8' : undefined,
-  });
-}
-
-function downloadOpenFile(file: FileReadResult): void {
-  const isDirtyText = state.dirty && (file.fileKind === 'text' || file.ext === '.svg');
-  downloadEntryDirect(file.relPath, file.absPath, {
-    filename: file.name,
-    isDir: false,
-    inlineContent: isDirtyText ? state.editDraft : undefined,
-    mimeType: isDirtyText
-      ? file.ext === '.svg'
-        ? 'image/svg+xml; charset=utf-8'
-        : 'text/plain; charset=utf-8'
-      : undefined,
-  });
-}
-
 function startCreateInTarget(kind: 'file' | 'dir', explicitParentRel?: string): void {
   let parentRel = explicitParentRel;
   if (parentRel === undefined) {
@@ -1637,9 +1578,6 @@ function renderTreeRow(row: VisibleRow): string {
   const rowPrimaryBtn = isFolder
     ? `<button class="row-mini-btn" data-row-act="new-file" title="${escapeHtml(msg.newFile)}">${ICONS.newFile}</button>`
     : `<button class="row-mini-btn" data-row-act="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>`;
-  const directDl = activeTransport.canDirectDownload();
-  const canDlRow = isFolder ? directDl : directDl || state.canOpenNative;
-  const downloadTitle = isFolder ? msg.downloadZip : directDl ? msg.downloadLocal : msg.downloadViaNative;
 
   const sizeHint = !isFolder && entry.kind === 'file' ? `<span class="row-size">${formatCompactSize(entry.size)}</span>` : '';
 
@@ -1656,7 +1594,6 @@ function renderTreeRow(row: VisibleRow): string {
       </div>
       <div class="row-hover-actions">
         ${rowPrimaryBtn}
-        ${canDlRow ? `<button class="row-mini-btn" data-row-act="download" title="${escapeHtml(downloadTitle)}">${ICONS.download}</button>` : ''}
         <button class="row-mini-btn" data-row-act="rename" title="${escapeHtml(msg.rename)} (F2)">${ICONS.rename}</button>
         <button class="row-mini-btn danger" data-row-act="delete" title="${escapeHtml(msg.delete)}">${ICONS.trash}</button>
       </div>
@@ -2030,14 +1967,10 @@ function renderViewerPane(): void {
     modeButtons.push(`<div class="mode-seg">${segItems.join('')}</div>`);
   }
 
-  const directDl = activeTransport.canDirectDownload();
-  const canDlFile = directDl || state.canOpenNative;
-  const dlFileLabel = directDl ? msg.downloadLocal : msg.downloadViaNative;
   const toolButtons = `
     ${modeButtons.length > 0 ? '<span class="toolbar-sep"></span>' : ''}
     <button class="icon-btn" data-vact="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>
     <button class="icon-btn" data-vact="copy-ref" title="${escapeHtml(msg.copyAtPath)}">${ICONS.atSign}</button>
-    ${canDlFile ? `<button class="icon-btn" data-vact="download" title="${escapeHtml(dlFileLabel)}">${ICONS.download}</button>` : ''}
     ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" title="${escapeHtml(msg.openNativeTab)}">${ICONS.external}</button>` : ''}
   `;
 
@@ -2066,8 +1999,7 @@ function renderViewerPane(): void {
           <div class="empty-title">${escapeHtml(file.name)}</div>
           <div class="empty-sub">${escapeHtml(msg.binaryFileNotice)} (${formatBytes(file.size)})</div>
           <div class="binary-actions">
-            ${canDlFile ? `<button class="btn btn-primary" data-vact="download">${ICONS.download} ${escapeHtml(dlFileLabel)}</button>` : ''}
-            ${state.canOpenNative && directDl ? `<button class="btn" data-vact="open-native">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</button>` : ''}
+            ${state.canOpenNative ? `<button class="btn btn-primary" data-vact="open-native">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</button>` : ''}
           </div>
         </div>
       </div>
@@ -2523,8 +2455,6 @@ function renderOverlay(): void {
     } else {
       const { entry } = state.contextMenu;
       const isFolder = isDirEntry(entry);
-      const directDl = activeTransport.canDirectDownload();
-      const canDlFile = directDl || state.canOpenNative;
       parts.push(`
         <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
           ${
@@ -2532,13 +2462,11 @@ function renderOverlay(): void {
               ? `${state.canOpenNative ? `<button class="ctx-item" data-ctx="native"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</span></button>` : ''}
                  <button class="ctx-item" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
                  ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
-                 ${canDlFile ? `<button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(directDl ? msg.downloadLocal : msg.downloadViaNative)}</span></button>` : ''}
                  <div class="ctx-sep"></div>`
               : `<button class="ctx-item" data-ctx="new-file"><span class="ctx-left">${ICONS.newFile} ${escapeHtml(msg.newFile)}</span></button>
                  <button class="ctx-item" data-ctx="new-folder"><span class="ctx-left">${ICONS.newFolder} ${escapeHtml(msg.newFolder)}</span></button>
                  <button class="ctx-item" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
                  ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
-                 ${directDl ? `<button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadZip)}</span></button>` : ''}
                  <div class="ctx-sep"></div>`
           }
           <button class="ctx-item" data-ctx="rename"><span class="ctx-left">${ICONS.rename} ${escapeHtml(msg.rename)}</span><span class="ctx-key">F2</span></button>
@@ -2808,7 +2736,6 @@ function mountShell(): void {
       const act = rowActBtn.dataset.rowAct;
       if (act === 'new-file') startCreateInTarget('file', entry.relPath);
       else if (act === 'attach-chat') attachEntryToChat(entry);
-      else if (act === 'download') downloadTreeEntry(entry);
       else if (act === 'rename') startRename(entry);
       else if (act === 'delete') {
         state.modal = { kind: 'delete', entry };
@@ -3133,8 +3060,6 @@ function mountShell(): void {
       }
     } else if (act === 'copy-ref') {
       copyFileAtRef(file);
-    } else if (act === 'download') {
-      downloadOpenFile(file);
     } else if (act === 'attach-chat') {
       attachFileToChat(file);
     } else if (act === 'open-native') {
@@ -3238,7 +3163,6 @@ function mountShell(): void {
       if (act === 'native') void openInNativeTab(entry.absPath);
       else if (act === 'attach-chat') attachEntryToChat(entry);
       else if (act === 'clear-cited') void clearAllCitedContext();
-      else if (act === 'download') downloadTreeEntry(entry);
       else if (act === 'new-file') startCreateInTarget('file', entry.relPath);
       else if (act === 'new-folder') startCreateInTarget('dir', entry.relPath);
       else if (act === 'rename') startRename(entry);

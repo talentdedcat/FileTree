@@ -45,7 +45,6 @@ export const ICONS = {
   copy: uiSvg('<rect x="5.5" y="5.5" width="7.75" height="7.75" rx="1.25"/><path d="M3.5 10.5H2.75V2.75H10.5V3.5"/>'),
   trash: uiSvg('<path d="M3 4.5H13"/><path d="M6 4.5V2.75H10V4.5"/><path d="M4.25 4.5L4.8 13.25H11.2L11.75 4.5"/><path d="M6.75 7.25V10.75"/><path d="M9.25 7.25V10.75"/>'),
   external: uiSvg('<path d="M9.5 2.75H13.25V6.5"/><path d="M13 3L7.5 8.5"/><path d="M6.75 4.25H3.25V12.75H11.75V9.25"/>'),
-  download: uiSvg('<path d="M8 2.75V10"/><path d="M4.75 7.25L8 10.5L11.25 7.25"/><path d="M2.75 11.75V12.5C2.75 12.91 3.09 13.25 3.5 13.25H12.5C12.91 13.25 13.25 12.91 13.25 12.5V11.75"/>'),
   table: uiSvg('<rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.5"/><path d="M2.25 6.25H13.75"/><path d="M2.25 9.75H13.75"/><path d="M6.25 6.25V13.25"/>'),
   chatAttach: uiSvg('<path d="M12.5 7.75L7.1 13.15A3.1 3.1 0 0 1 2.7 8.75L8.7 2.75A2.1 2.1 0 0 1 11.65 5.7L6.05 11.3A1.05 1.05 0 0 1 4.55 9.8L9.65 4.7"/>'),
   atSign: uiSvg('<circle cx="8" cy="8" r="2.6"/><path d="M10.6 8V9.2A1.6 1.6 0 0 0 13.8 9.2V8A5.8 5.8 0 1 0 10.8 13.1"/>'),

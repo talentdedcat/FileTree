@@ -20,7 +20,6 @@ import {
   deleteEntry,
   duplicateEntry,
   listDirectory,
-  prepareDownloadEntry,
   readFileEntry,
   renameEntry,
   resolveInsideRoot,
@@ -96,9 +95,21 @@ function parseDataDir(argv: string[]): string {
 
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
-  const WARM_BOOTSTRAP_TTL_MS = 4000;
+  const WARM_FRESH_TTL_MS = 5000;
+  const WARM_STALE_TTL_MS = 60_000;
+  const CLIENT_ROOT_TTL_MS = 30_000;
   let warmBootstrap: { at: number; root: string; payload: Record<string, unknown> } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
+  let cachedClientRoot: { at: number; value: string | undefined } | null = null;
+  let cachedDefaultHtml: string | null = null;
+
+  try {
+    if (!process.env.FILETREE_APP_HTML) {
+      cachedDefaultHtml = fsSync.readFileSync(DEFAULT_HTML_PATH, 'utf8');
+    }
+  } catch {
+    cachedDefaultHtml = null;
+  }
 
   function clearWarmCache(): void {
     warmBootstrap = null;
@@ -111,34 +122,60 @@ export function createFileTreeServer(dataDir: string): McpServer {
   });
 
   async function detectClientRootUri(): Promise<string | undefined> {
+    const now = Date.now();
+    if (cachedClientRoot && now - cachedClientRoot.at < CLIENT_ROOT_TTL_MS) {
+      return cachedClientRoot.value;
+    }
+    // Skip roots/list immediately (0 ms) when the connected host does not advertise roots.
+    const clientCaps = server.server.getClientCapabilities();
+    if (!clientCaps?.roots) {
+      cachedClientRoot = { at: now, value: undefined };
+      return undefined;
+    }
     try {
       const result = await Promise.race([
         server.server.listRoots(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 150)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 100)),
       ]);
       const firstUri = result?.roots?.[0]?.uri;
-      if (!firstUri) return undefined;
-      if (firstUri.startsWith('file://')) {
-        return decodeURIComponent(new URL(firstUri).pathname);
+      let resolved: string | undefined;
+      if (firstUri?.startsWith('file://')) {
+        resolved = decodeURIComponent(new URL(firstUri).pathname);
+      } else if (firstUri && path.isAbsolute(firstUri)) {
+        resolved = firstUri;
       }
-      if (path.isAbsolute(firstUri)) return firstUri;
+      cachedClientRoot = { at: Date.now(), value: resolved };
+      return resolved;
     } catch {
-      // Host may not support roots/list; fall back cleanly.
+      cachedClientRoot = { at: Date.now(), value: undefined };
+      return undefined;
     }
-    return undefined;
   }
 
   async function buildBootstrapPayload(requestedRoot?: string, remember = false): Promise<Record<string, unknown>> {
     const now = Date.now();
     if (!remember && !requestedRoot) {
-      if (warmBootstrap && now - warmBootstrap.at < WARM_BOOTSTRAP_TTL_MS) {
-        return warmBootstrap.payload;
+      if (warmBootstrap) {
+        const age = now - warmBootstrap.at;
+        if (age < WARM_FRESH_TTL_MS) {
+          return warmBootstrap.payload;
+        }
+        // Stale-while-revalidate: return cached snapshot immediately (<1 ms) and refresh in background.
+        if (age < WARM_STALE_TTL_MS) {
+          if (!inFlightBootstrap) {
+            void computeBootstrap(undefined, false).catch(() => {});
+          }
+          return warmBootstrap.payload;
+        }
       }
       if (inFlightBootstrap) {
         return inFlightBootstrap;
       }
     }
+    return computeBootstrap(requestedRoot, remember);
+  }
 
+  function computeBootstrap(requestedRoot?: string, remember = false): Promise<Record<string, unknown>> {
     const compute = async (): Promise<Record<string, unknown>> => {
       let prefs = await prefsStore.load();
       let candidateRoot = requestedRoot?.trim() || undefined;
@@ -146,7 +183,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
         candidateRoot = await detectClientRootUri();
       }
       const root = await resolveDefaultRoot(candidateRoot, prefs);
-      if (!remember && warmBootstrap && warmBootstrap.root === root && Date.now() - warmBootstrap.at < WARM_BOOTSTRAP_TTL_MS) {
+      if (!remember && warmBootstrap && warmBootstrap.root === root && Date.now() - warmBootstrap.at < WARM_FRESH_TTL_MS) {
         return warmBootstrap.payload;
       }
       if (remember && requestedRoot) {
@@ -199,15 +236,21 @@ export function createFileTreeServer(dataDir: string): McpServer {
       _meta: { ui: { prefersBorder: false } },
     },
     async () => {
-      const htmlPath = process.env.FILETREE_APP_HTML || DEFAULT_HTML_PATH;
+      const envHtmlPath = process.env.FILETREE_APP_HTML;
       let html: string;
-      try {
-        html = await fs.readFile(htmlPath, 'utf8');
-      } catch {
-        html =
-          '<!doctype html><html><body style="font-family:sans-serif;padding:16px">' +
-          '<h3>FileTree UI bundle missing</h3><p>Run <code>npm run build</code> to generate ui/dist/app.html.</p>' +
-          '</body></html>';
+      if (!envHtmlPath && cachedDefaultHtml !== null) {
+        html = cachedDefaultHtml;
+      } else {
+        const htmlPath = envHtmlPath || DEFAULT_HTML_PATH;
+        try {
+          html = await fs.readFile(htmlPath, 'utf8');
+          if (!envHtmlPath) cachedDefaultHtml = html;
+        } catch {
+          html =
+            '<!doctype html><html><body style="font-family:sans-serif;padding:16px">' +
+            '<h3>FileTree UI bundle missing</h3><p>Run <code>npm run build</code> to generate ui/dist/app.html.</p>' +
+            '</body></html>';
+        }
       }
       return {
         contents: [
@@ -632,34 +675,6 @@ export function createFileTreeServer(dataDir: string): McpServer {
         clearWarmCache();
         const prefs = await prefsStore.update(patch);
         return okResult('ok', { kind: 'prefs', prefs });
-      } catch (err) {
-        return errResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'app_download_entry',
-    {
-      description: 'Read raw file bytes (or zipped folder archive) as base64 for local download.',
-      inputSchema: z.object({
-        root: z.string().min(1),
-        relPath: z.string().default(''),
-      }),
-      _meta: APP_ONLY_META,
-    },
-    async ({ root, relPath }) => {
-      try {
-        const dl = await prepareDownloadEntry(root, relPath, { maxBytes: 8 * 1024 * 1024 });
-        return okResult('ok', {
-          kind: 'download',
-          filename: dl.filename,
-          mimeType: dl.mimeType,
-          base64: dl.data.toString('base64'),
-          size: dl.size,
-          isArchive: dl.isArchive,
-          fileCount: dl.fileCount,
-        });
       } catch (err) {
         return errResult(err);
       }

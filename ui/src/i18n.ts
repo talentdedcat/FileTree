@@ -81,9 +81,6 @@ export interface Messages {
   copyPath: string;
   copyRelPath: string;
   openNativeTab: string;
-  downloadLocal: string;
-  downloadViaNative: string;
-  downloadZip: string;
   attachToChat: string;
   citeSelectionToChat: (range?: [number, number]) => string;
   floatCiteLabel: (range?: [number, number]) => string;
@@ -92,14 +89,10 @@ export interface Messages {
   clearCitedContext: (count: number) => string;
   toastAlreadyCited: (name: string) => string;
   toastClearedContext: string;
-  toastDownloadNativeTab: (name: string) => string;
-  toastDownloadUnavailable: string;
   closeTab: string;
   closeOtherTabs: string;
   closeTabsRight: string;
   closeAllTabs: string;
-  toastDownloadedBrowser: (name: string) => string;
-  toastDownloadedPicker: (name: string) => string;
   imgBackdropChecker: string;
   imgBackdropLight: string;
   imgBackdropDark: string;
@@ -142,7 +135,6 @@ export interface Messages {
   toastAttached: (name: string) => string;
   toastAttachedUpdated: (name: string) => string;
   toastAttachUnsupported: string;
-  toastDownloaded: (name: string) => string;
   toastNativeUnsupported: string;
   statusItems: (count: number) => string;
   statusLines: (count: number) => string;
@@ -233,9 +225,6 @@ const ZH: Messages = {
   copyPath: '复制绝对路径',
   copyRelPath: '复制 @相对路径',
   openNativeTab: '在原生标签页打开',
-  downloadLocal: '下载到本机',
-  downloadViaNative: '通过原生标签页下载到本机',
-  downloadZip: '打包下载 (.zip)',
   attachToChat: '引用到对话上下文',
   citeSelectionToChat: (range) => (range ? `引用选中代码到对话 (L${range[0]}–L${range[1]})` : '引用选中代码到对话'),
   floatCiteLabel: (range) => (range ? (range[0] === range[1] ? `引用 L${range[0]}` : `引用 L${range[0]}–${range[1]}`) : '引用'),
@@ -244,14 +233,10 @@ const ZH: Messages = {
   clearCitedContext: (count) => `清空已引用上下文 (${count})`,
   toastAlreadyCited: (name) => `${name} 已在本次对话引用中`,
   toastClearedContext: '已清空对话引用上下文',
-  toastDownloadNativeTab: (name) => `已在原生标签页打开 ${name}，点右上角下载即可保存到本机`,
-  toastDownloadUnavailable: '当前宿主暂未向插件开放直下接口，请在对话右侧栏打开后通过原生标签页下载',
   closeTab: '关闭',
   closeOtherTabs: '关闭其他',
   closeTabsRight: '关闭右侧',
   closeAllTabs: '关闭全部',
-  toastDownloadedBrowser: (name) => `已下载 ${name} 到本机`,
-  toastDownloadedPicker: (name) => `已保存到本机：${name}`,
   imgBackdropChecker: '棋盘格',
   imgBackdropLight: '浅底',
   imgBackdropDark: '深底',
@@ -297,7 +282,6 @@ const ZH: Messages = {
   toastAttached: (name) => `已引用 ${name} 到对话输入框`,
   toastAttachedUpdated: (name) => `已更新对话输入框中的 ${name}`,
   toastAttachUnsupported: '当前为全局视图未绑定对话，已复制 @路径（Ctrl/⌘+V 粘贴）',
-  toastDownloaded: (name) => `已开始下载 ${name}`,
   toastNativeUnsupported: '当前视图不支持原生标签页打开',
   statusItems: (count) => `${count} 项`,
   statusLines: (count) => `${count} 行`,
@@ -388,9 +372,6 @@ const EN: Messages = {
   copyPath: 'Copy full path',
   copyRelPath: 'Copy @relative path',
   openNativeTab: 'Open in native tab',
-  downloadLocal: 'Download to local',
-  downloadViaNative: 'Download locally via native tab',
-  downloadZip: 'Download .zip',
   attachToChat: 'Cite in chat context',
   citeSelectionToChat: (range) => (range ? `Cite selected lines in chat (L${range[0]}–L${range[1]})` : 'Cite selection in chat'),
   floatCiteLabel: (range) => (range ? (range[0] === range[1] ? `Cite L${range[0]}` : `Cite L${range[0]}–${range[1]}`) : 'Cite'),
@@ -399,14 +380,10 @@ const EN: Messages = {
   clearCitedContext: (count) => `Clear cited context (${count})`,
   toastAlreadyCited: (name) => `${name} is already cited in this turn`,
   toastClearedContext: 'Cleared cited chat context',
-  toastDownloadNativeTab: (name) => `Opened ${name} in native tab — click Download there to save locally`,
-  toastDownloadUnavailable: 'Host does not expose direct plugin downloads yet — open in the side pane to save via native tab',
   closeTab: 'Close',
   closeOtherTabs: 'Close Others',
   closeTabsRight: 'Close to the Right',
   closeAllTabs: 'Close All',
-  toastDownloadedBrowser: (name) => `Downloaded ${name} to local device`,
-  toastDownloadedPicker: (name) => `Saved ${name}`,
   imgBackdropChecker: 'Checker',
   imgBackdropLight: 'Light',
   imgBackdropDark: 'Dark',
@@ -452,7 +429,6 @@ const EN: Messages = {
   toastAttached: (name) => `Cited ${name} in chat composer`,
   toastAttachedUpdated: (name) => `Updated ${name} in chat composer`,
   toastAttachUnsupported: 'Global view has no bound chat — copied @path to clipboard',
-  toastDownloaded: (name) => `Downloading ${name}`,
   toastNativeUnsupported: 'Native tab open unavailable on this surface',
   statusItems: (count) => `${count} items`,
   statusLines: (count) => `${count} lines`,

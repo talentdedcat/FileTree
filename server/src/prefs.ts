@@ -159,6 +159,7 @@ export class PrefsStore {
     const resolved = path.resolve(rootPath);
     const current = await this.load();
     const recentRoots = [resolved, ...current.recentRoots.filter((r) => r !== resolved)].slice(0, MAX_RECENT_ROOTS);
+    cachedWorkspaces = null;
     return this.update({ lastRoot: resolved, recentRoots });
   }
 
@@ -198,11 +199,19 @@ async function isExistingDir(dirPath: string): Promise<boolean> {
   }
 }
 
+const WORKSPACES_CACHE_TTL_MS = 20_000;
+let cachedWorkspaces: { at: number; key: string; items: WorkspaceItem[] } | null = null;
+
 /**
  * Discover Antigravity workspaces from ~/.gemini/config/projects/*.json
  * merged with pinned, recent, and process working directory candidates.
  */
 export async function discoverWorkspaces(prefs: UserPrefs): Promise<WorkspaceItem[]> {
+  const cacheKey = `${prefs.pinnedRoots.join('|')}\0${prefs.recentRoots.join('|')}`;
+  if (cachedWorkspaces && cachedWorkspaces.key === cacheKey && Date.now() - cachedWorkspaces.at < WORKSPACES_CACHE_TTL_MS) {
+    return cachedWorkspaces.items;
+  }
+
   const byPath = new Map<string, WorkspaceItem>();
   const projectsDir = path.join(os.homedir(), '.gemini', 'config', 'projects');
 
@@ -291,7 +300,7 @@ export async function discoverWorkspaces(prefs: UserPrefs): Promise<WorkspaceIte
   }
 
   const priority = { pinned: 0, antigravity: 1, recent: 2, cwd: 3 };
-  return [...byPath.values()].sort((a, b) => {
+  const items = [...byPath.values()].sort((a, b) => {
     const aPinned = prefs.pinnedRoots.includes(a.path) ? 0 : 1;
     const bPinned = prefs.pinnedRoots.includes(b.path) ? 0 : 1;
     if (aPinned !== bPinned) return aPinned - bPinned;
@@ -299,6 +308,8 @@ export async function discoverWorkspaces(prefs: UserPrefs): Promise<WorkspaceIte
     if (priority[a.source] !== priority[b.source]) return priority[a.source] - priority[b.source];
     return a.name.localeCompare(b.name);
   });
+  cachedWorkspaces = { at: Date.now(), key: cacheKey, items };
+  return items;
 }
 
 /**

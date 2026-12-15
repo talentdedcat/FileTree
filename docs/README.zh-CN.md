@@ -29,9 +29,8 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
   - 跨行有状态词法高亮器，准确识别多行块注释与三引号文档字符串；代码默认始终自动换行。
   - 所有可写文本文件打开即直接编辑（无多余「只读/编辑」切换），支持 `Tab`/`Shift+Tab` 缩进、`Ctrl/Cmd+S` 防冲突原子保存；关闭未保存标签或切换工作区时弹出 **保存 / 不保存 / 取消** 提示。
   - 内置 **Markdown** 实时预览（含代码块语言标题条）、**CSV / TSV** 粘性表头表格视图、**图片画廊**（实时 `W × H px` 分辨率 + 棋盘格/浅底/深底切换）、二进制文件卡片、Git **变更** 标签页、行内 **Diff** 视图及可点击路径面包屑。
-- **完整文件管理、远程直下本机与零指令上下文粘贴**：
-  - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
-  - **零配置本机下载（原生兼容远程 SSH）**：点击文件的下载图标（`↓`）会通过官方 `toggle-aux-pane` 直接打开该文件的 Antigravity 原生标签页，点一下原生页右上角下载即可零配置保存到本机（2 步完成、无需任何 SSH 端口转发）。插件已预置 MCP Apps 标准 `ui/download-file`（`app.downloadFile`）为第 1 优先级，宿主未来开放后将自动升级为面板内 1 步直下。
+- **完整文件管理与零指令上下文粘贴**：
+  - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、在 Antigravity 原生标签页打开（`↗`）、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
   - **按次引用到对话输入框 & 选区右上角悬浮小标**：通过 Antigravity 官方 `updateModelContext` 接口，点击文件/文件夹引用按钮、右键选中代码，或直接点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可把路径/代码片段按次加入 Gemini 输入框上方，不自动发指令、不常亮残留、不重复添加。
 
 ## 环境要求
@@ -101,7 +100,7 @@ agy plugin validate --strict .
 ## 后续计划 / TODO
 
 - [ ] **面板内 1 步直接下载文件与 `.zip` 文件夹到本机（不跳转原生标签页）**：
-  当前 Antigravity Desktop 的 MCP App iframe 沙箱未放行 `allow-downloads` 且宿主尚未实现 MCP Apps 标准的 `ui/download-file`（`app.downloadFile`）能力，因此目前采用跨本地与远程 SSH 唯一免配置的最短路径（FileTree 点 `↓` → 打开原生标签页 → 点一下原生下载，共 2 步）。FileTree 已将 `app.downloadFile()` 接在第 1 优先级，待 Antigravity Desktop 宿主后续开放 `ui/download-file` 支持后，将自动升级为面板内 1 步直出系统保存框（并同步启用文件夹 `.zip` 一键下载）。
+  当前 Antigravity Desktop 的 MCP App iframe 沙箱未放行 `allow-downloads` 且宿主尚未实现 MCP Apps 标准的 `ui/download-file`（`app.downloadFile`）能力。待宿主后续开放 `ui/download-file` 后再接入面板内 1 步直下与 `.zip` 文件夹下载；目前如需在远程 SSH 下保存单文件到本地，可点击文件右上角 **在原生标签页打开（`↗`）** 后使用原生下载。
 
 ## 卸载
 

@@ -1,7 +1,6 @@
 /**
- * MCP App transport using @modelcontextprotocol/ext-apps with eager self-bootstrap
- * fallback, sequential multi-file/selection updateModelContext pills, and host-first
- * file downloads.
+ * MCP App transport using @modelcontextprotocol/ext-apps with deduplicated
+ * self-bootstrap fallback and one-shot sequential updateModelContext citations.
  */
 
 import {
@@ -9,15 +8,10 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import {
   pathToFileUri,
-  triggerBrowserDownload,
-  tryOpenNativeSavePicker,
-  writeBlobToHandle,
   type ChatAttachPayload,
-  type DownloadOptions,
-  type DownloadResult,
   type FileTreeTransport,
   type TransportHandlers,
 } from './transport.js';
@@ -37,8 +31,9 @@ const ACTION_TO_TOOL: Record<string, string> = {
   git_diff: 'app_git_diff',
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
-  download_entry: 'app_download_entry',
 };
+
+const TOGGLE_AUX_RESULT_SCHEMA = z.object({ isError: z.boolean().optional() }).passthrough();
 
 function applyTheme(theme: string | undefined): void {
   if (theme === 'dark' || theme === 'light') {
@@ -47,29 +42,12 @@ function applyTheme(theme: string | undefined): void {
   }
 }
 
-function base64ToUint8Array(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return bytes;
-}
-
-function isMethodNotFoundError(err: unknown): boolean {
-  const e = err as { code?: number; message?: string };
-  if (e?.code === -32601) return true;
-  const msg = String(e?.message || err || '').toLowerCase();
-  return msg.includes('-32601') || msg.includes('method not found') || msg.includes('not supported');
-}
-
 export function createMcpTransport(): FileTreeTransport {
   const app = new App({ name: 'FileTree', version: '1.2.0' }, {});
   let canUpdateContext = false;
   let canSendMessage = false;
-  let canHostDownload = false;
-  let hostDownloadUnsupported = false;
   let receivedBootstrap = false;
+  let receivedToolInput = false;
 
   // Ordered map keyed by `${absPath}${rangeTag}` for the active turn's sequential citations.
   // Automatically starts a fresh batch after the user spends time away in the chat composer
@@ -122,29 +100,6 @@ export function createMcpTransport(): FileTreeTransport {
     await app.updateModelContext({ content });
   }
 
-  async function tryHostDownload(resource: { uri: string; mimeType: string; text?: string; blob?: string }): Promise<'ok' | 'cancelled' | 'unsupported'> {
-    if (hostDownloadUnsupported) return 'unsupported';
-    try {
-      const res = await app.downloadFile({
-        contents: [
-          {
-            type: 'resource',
-            resource: resource as { uri: string; mimeType: string; text: string } | { uri: string; mimeType: string; blob: string },
-          },
-        ],
-      });
-      if (res?.isError) return 'cancelled';
-      canHostDownload = true;
-      return 'ok';
-    } catch (err) {
-      if (isMethodNotFoundError(err) || !canHostDownload) {
-        hostDownloadUnsupported = true;
-        return 'unsupported';
-      }
-      return 'unsupported';
-    }
-  }
-
   return {
     mode: 'mcp',
 
@@ -154,10 +109,6 @@ export function createMcpTransport(): FileTreeTransport {
 
     canOpenNativeFile(): boolean {
       return canUpdateContext || canSendMessage;
-    },
-
-    canDirectDownload(): boolean {
-      return (canHostDownload && !hostDownloadUnsupported) || window.parent === window;
     },
 
     getAttachedCount(): number {
@@ -184,7 +135,7 @@ export function createMcpTransport(): FileTreeTransport {
             method: 'com.google.antigravity/toggle-aux-pane',
             params: { tabType: 'fileView', uri: pathToFileUri(absPath) },
           },
-          z.object({ isError: z.boolean().optional() }).passthrough(),
+          TOGGLE_AUX_RESULT_SCHEMA,
         );
         return !res?.isError;
       } catch {
@@ -245,95 +196,6 @@ export function createMcpTransport(): FileTreeTransport {
       return 'attached';
     },
 
-    async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {
-      const fallbackName =
-        opts?.filename || relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
-
-      // 1. Prefer MCP Apps standard ui/download-file when the host advertises it
-      //    (zero navigation, native OS save dialog, works seamlessly over Remote SSH).
-      if (canHostDownload && !hostDownloadUnsupported) {
-        if (opts?.inlineContent !== undefined && opts.filename) {
-          const mimeType = opts.mimeType || 'text/plain; charset=utf-8';
-          const hostOutcome = await tryHostDownload({
-            uri: `file:///${encodeURIComponent(opts.filename)}`,
-            mimeType,
-            text: opts.inlineContent,
-          });
-          if (hostOutcome === 'ok') return { filename: opts.filename, isArchive: false, via: 'host' };
-          if (hostOutcome === 'cancelled') return { filename: opts.filename, isArchive: false, via: 'host', cancelled: true };
-        } else {
-          const res = await callTool<{ filename: string; mimeType: string; base64: string; isArchive: boolean }>(
-            'download_entry',
-            { root, relPath },
-          );
-          const finalName = opts?.filename || res.filename;
-          const hostOutcome = await tryHostDownload({
-            uri: `file:///${encodeURIComponent(finalName)}`,
-            mimeType: res.mimeType,
-            blob: res.base64,
-          });
-          if (hostOutcome === 'ok') return { filename: finalName, isArchive: res.isArchive, via: 'host' };
-          if (hostOutcome === 'cancelled') return { filename: finalName, isArchive: res.isArchive, via: 'host', cancelled: true };
-        }
-      }
-
-      // 2. Direct browser Save-As when running outside a sandboxed iframe.
-      if (window.parent === window) {
-        let pickerHandle: Awaited<ReturnType<typeof tryOpenNativeSavePicker>> = null;
-        if (opts?.preferSavePicker !== false) {
-          pickerHandle = await tryOpenNativeSavePicker(fallbackName);
-          if (pickerHandle === 'cancelled') {
-            return { filename: fallbackName, isArchive: fallbackName.endsWith('.zip'), via: 'picker', cancelled: true };
-          }
-        }
-
-        if (opts?.inlineContent !== undefined && opts.filename) {
-          const blob = new Blob([opts.inlineContent], { type: opts.mimeType || 'text/plain; charset=utf-8' });
-          if (pickerHandle) {
-            await writeBlobToHandle(pickerHandle, blob);
-            return { filename: pickerHandle.name || opts.filename, isArchive: false, via: 'picker' };
-          }
-          triggerBrowserDownload(blob, opts.filename);
-          return { filename: opts.filename, isArchive: false, via: 'browser' };
-        }
-
-        const res = await callTool<{ filename: string; mimeType: string; base64: string; isArchive: boolean }>(
-          'download_entry',
-          { root, relPath },
-        );
-        const finalName = opts?.filename || res.filename;
-        const bytes = base64ToUint8Array(res.base64);
-        const blob = new Blob([bytes.buffer as ArrayBuffer], { type: res.mimeType });
-        if (pickerHandle) {
-          await writeBlobToHandle(pickerHandle, blob);
-          return { filename: pickerHandle.name || finalName, isArchive: res.isArchive, via: 'picker' };
-        }
-        triggerBrowserDownload(blob, finalName);
-        return { filename: finalName, isArchive: res.isArchive, via: 'browser' };
-      }
-
-      // 3. Zero-config Remote SSH fallback in sandboxed Antigravity side pane:
-      //    open the file in Antigravity's native fileView tab where native Electron download works out of the box.
-      if (opts?.absPath && !opts?.isDir && (canUpdateContext || canSendMessage)) {
-        try {
-          const res = await app.request(
-            {
-              method: 'com.google.antigravity/toggle-aux-pane',
-              params: { tabType: 'fileView', uri: pathToFileUri(opts.absPath) },
-            },
-            z.object({ isError: z.boolean().optional() }).passthrough(),
-          );
-          if (!res?.isError) {
-            return { filename: fallbackName, isArchive: false, via: 'native_tab' };
-          }
-        } catch {
-          // Fall through to unavailable status.
-        }
-      }
-
-      return { filename: fallbackName, isArchive: Boolean(opts?.isDir), via: 'unavailable' };
-    },
-
     setTabTitle(): void {
       // MCP App views use static entrypoint titles.
     },
@@ -342,6 +204,7 @@ export function createMcpTransport(): FileTreeTransport {
       attachedChangeCb = handlers.onAttachedChange;
 
       app.ontoolinput = () => {
+        receivedToolInput = true;
         if (!receivedBootstrap) handlers.onLoading();
       };
 
@@ -371,25 +234,35 @@ export function createMcpTransport(): FileTreeTransport {
       const caps = app.getHostCapabilities();
       canUpdateContext = Boolean(caps?.updateModelContext);
       canSendMessage = Boolean(caps?.message);
-      canHostDownload = Boolean(caps?.downloadFile);
       handlers.onCapabilitiesChange();
 
-      // Self-bootstrap eagerly if host did not deliver ontoolresult immediately.
-      if (!receivedBootstrap) {
-        setTimeout(async () => {
-          if (receivedBootstrap) return;
-          try {
-            const payload = await callTool<Record<string, unknown>>('bootstrap', {});
-            if (!receivedBootstrap) {
-              receivedBootstrap = true;
-              handlers.onBootstrap(payload);
-            }
-          } catch (err) {
-            if (!receivedBootstrap) {
-              handlers.onError(err instanceof Error ? err.message : String(err));
-            }
+      // Avoid firing a redundant app_bootstrap RPC over Remote SSH when the host is already
+      // delivering open_file_explorer (ontoolinput arrived). Only self-bootstrap if the host
+      // did not deliver ontoolresult within a brief grace window.
+      const triggerFallbackBootstrap = async () => {
+        if (receivedBootstrap) return;
+        try {
+          const payload = await callTool<Record<string, unknown>>('bootstrap', {});
+          if (!receivedBootstrap) {
+            receivedBootstrap = true;
+            handlers.onBootstrap(payload);
           }
-        }, 40);
+        } catch (err) {
+          if (!receivedBootstrap) {
+            handlers.onError(err instanceof Error ? err.message : String(err));
+          }
+        }
+      };
+
+      if (!receivedBootstrap) {
+        setTimeout(() => {
+          if (receivedBootstrap) return;
+          if (!receivedToolInput) {
+            void triggerFallbackBootstrap();
+          } else {
+            setTimeout(() => void triggerFallbackBootstrap(), 750);
+          }
+        }, 90);
       }
     },
   };

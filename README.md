@@ -72,17 +72,12 @@ search, and full file management.
     `W × H px` dimensions and backdrop switcher (checkerboard / light / dark),
     rich binary file cards, Git **Changes** tab, unified **Diff** view, and
     clickable parent-path breadcrumbs.
-- **Complete file operations, direct local download &amp; zero-command chat context**:
+- **Complete file operations &amp; zero-command chat context**:
   - Create files/folders (nested paths supported), inline rename (`F2`), move
-    to path, duplicate, copy `@relPath` or absolute path, safe delete
-    (recursive confirmation showing child count), and `Ctrl/Cmd+P` fuzzy
-    filename (`git ls-files`) + text content (`git grep -z`) search.
-  - **Zero-config local download (Remote SSH friendly)**: clicking the download
-    icon (`↓`) on any file opens it directly in Antigravity's native file tab
-    via `toggle-aux-pane`, where clicking Antigravity's native download button
-    saves directly to your local machine over SSH with zero configuration.
-    Standard MCP Apps `ui/download-file` (`app.downloadFile`) is wired as
-    priority #1 for automatic 1-click upgrade once supported by the host.
+    to path, duplicate, copy `@relPath` or absolute path, open in native
+    Antigravity file tab (`↗`), safe delete (recursive confirmation showing
+    child count), and `Ctrl/Cmd+P` fuzzy filename (`git ls-files`) + text
+    content (`git grep -z`) search.
   - **One-shot sequential chat context pills &amp; floating selection chip**:
     clicking the citation button on files/folders, right-clicking selected code,
     or clicking the floating **`Cite Lstart–end`** chip at the top-right corner
@@ -172,12 +167,10 @@ agy plugin validate --strict .
 - [ ] **One-click in-pane local file &amp; `.zip` folder download (without switching to the native tab)**:
   Currently Antigravity Desktop's MCP App sandbox omits `allow-downloads` and
   has not yet implemented the MCP Apps standard `ui/download-file`
-  (`app.downloadFile`) capability, so FileTree uses the shortest zero-config
-  path available across local &amp; Remote SSH (`↓` → open in Antigravity native
-  tab → click native Download). `app.downloadFile()` is already wired as
-  priority #1 in FileTree and will automatically switch to 1-click in-pane
-  Save-As (including `.zip` folder downloads) once Antigravity Desktop adds host
-  support for `ui/download-file`.
+  (`app.downloadFile`) capability. Until host support lands, use **Open in
+  native tab (`↗`)** to access Antigravity's native file download over local or
+  Remote SSH; direct in-pane downloads will be added once Antigravity Desktop
+  exposes `ui/download-file`.
 
 ## Uninstall
 
