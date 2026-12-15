@@ -28,6 +28,8 @@ const ACTION_TO_TOOL: Record<string, string> = {
   search: 'app_search',
   git_changed: 'app_git_changed',
   git_diff: 'app_git_diff',
+  git_branches: 'app_git_branches',
+  git_checkout: 'app_git_checkout',
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
 };

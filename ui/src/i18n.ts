@@ -204,6 +204,29 @@ export interface Messages {
   tipIgnoreModeDim: string;
   tipIgnoreModeHide: string;
   tipIgnoreModeNormal: string;
+  // Git branch switcher & non-Git workspace strings
+  notGitBadge: string;
+  statusNotGit: string;
+  tipNotGitBadge: string;
+  settingsNotGitNote: string;
+  branchPopoverTitle: string;
+  branchDetachedBadge: string;
+  branchSearchPlaceholder: string;
+  branchLocalGroup: string;
+  branchRemoteGroup: string;
+  branchRemoteTag: string;
+  branchLoading: string;
+  branchEmpty: string;
+  branchCreateFromHead: (name: string) => string;
+  branchSwitching: string;
+  branchViewChanges: (count: number) => string;
+  toastBranchSwitched: (name: string) => string;
+  toastBranchTabClosed: (count: number) => string;
+  tipStatusBranch: (branch: string, isDetached: boolean) => string;
+  tipBranchRefresh: string;
+  tipBranchItemLocal: (name: string, current: boolean, sha: string, track?: string, subject?: string) => string;
+  tipBranchItemRemote: (name: string, sha: string, subject?: string) => string;
+  tipBranchCreate: (name: string) => string;
 }
 
 const ZH: Messages = {
@@ -356,8 +379,8 @@ const ZH: Messages = {
   tipParentDir: '跳转到上一级目录',
   tipGitPill: (branch, changedCount, repoRoot) =>
     changedCount > 0
-      ? `Git 分支 ${branch} · ${changedCount} 处变更，点击查看变更列表\n${repoRoot}`
-      : `Git 分支 ${branch} · 工作区干净，点击查看变更列表\n${repoRoot}`,
+      ? `当前 Git 分支：${branch} · ${changedCount} 处变更\n点击切换或新建分支\n${repoRoot}`
+      : `当前 Git 分支：${branch} · 工作区干净\n点击切换或新建分支\n${repoRoot}`,
   tipSettings: '打开外观主题、文件夹风格、Git Ignore 与语言设置',
   tipTabFiles: '浏览工作区文件与目录树',
   tipTabChanges: (count) => (count > 0 ? `查看当前 Git 变更文件列表（共 ${count} 项）` : '查看当前 Git 变更文件列表'),
@@ -447,6 +470,39 @@ const ZH: Messages = {
   tipIgnoreModeDim: '保留忽略项并以半透明虚化方式弱化显示',
   tipIgnoreModeHide: '在目录树中完全隐藏 .gitignore 忽略项',
   tipIgnoreModeNormal: '按普通文件正常显示并标注 ignored 徽章',
+  notGitBadge: '非 Git',
+  statusNotGit: '本地目录 · 非 Git',
+  tipNotGitBadge: '当前目录未检测到 Git 仓库（无 .git）\n分支切换、Git 状态标记、Diff 与 .gitignore 虚化规则已自动停用',
+  settingsNotGitNote: '当前目录不是 Git 仓库，以下 Git 规则会在打开 Git 项目时自动生效。',
+  branchPopoverTitle: '切换 Git 分支',
+  branchDetachedBadge: '游离 HEAD',
+  branchSearchPlaceholder: '搜索分支或输入新分支名…',
+  branchLocalGroup: '本地分支',
+  branchRemoteGroup: '远程分支（检出并跟踪）',
+  branchRemoteTag: '远程',
+  branchLoading: '正在读取分支列表…',
+  branchEmpty: '未找到匹配的分支',
+  branchCreateFromHead: (name) => `新建并切换到分支「${name}」`,
+  branchSwitching: '切换中…',
+  branchViewChanges: (count) => `查看 ${count} 处变更`,
+  toastBranchSwitched: (name) => `已切换到分支 ${name}`,
+  toastBranchTabClosed: (count) => `已关闭 ${count} 个在目标分支中不存在的标签页`,
+  tipStatusBranch: (branch, isDetached) =>
+    isDetached ? `当前处于游离 HEAD (${branch})，点击切换分支` : `当前 Git 分支：${branch}，点击切换或新建分支`,
+  tipBranchRefresh: '刷新本地与远程分支列表',
+  tipBranchItemLocal: (name, current, sha, track, subject) => {
+    const head = current ? `当前分支：${name} (${sha})` : `点击切换到本地分支：${name} (${sha})`;
+    const parts = [head];
+    if (track) parts.push(`同步状态：${track}`);
+    if (subject) parts.push(`最近提交：${subject}`);
+    return parts.join('\n');
+  },
+  tipBranchItemRemote: (name, sha, subject) => {
+    const parts = [`点击创建本地跟踪分支并切换到 ${name} (${sha})`];
+    if (subject) parts.push(`最近提交：${subject}`);
+    return parts.join('\n');
+  },
+  tipBranchCreate: (name) => `基于当前 HEAD 创建新分支「${name}」并立即切换`,
 };
 
 const EN: Messages = {
@@ -599,8 +655,8 @@ const EN: Messages = {
   tipParentDir: 'Navigate to parent directory',
   tipGitPill: (branch, changedCount, repoRoot) =>
     changedCount > 0
-      ? `Git branch ${branch} · ${changedCount} changed — click to view changes\n${repoRoot}`
-      : `Git branch ${branch} · working tree clean — click to view changes\n${repoRoot}`,
+      ? `Git branch: ${branch} · ${changedCount} changed\nClick to switch or create branch\n${repoRoot}`
+      : `Git branch: ${branch} · working tree clean\nClick to switch or create branch\n${repoRoot}`,
   tipSettings: 'Open themes, folder icon styles, Git ignore & language settings',
   tipTabFiles: 'Browse workspace file tree',
   tipTabChanges: (count) => (count > 0 ? `View Git changed files (${count} total)` : 'View Git changed files'),
@@ -690,6 +746,39 @@ const EN: Messages = {
   tipIgnoreModeDim: 'Keep ignored entries dimmed in the tree',
   tipIgnoreModeHide: 'Hide .gitignore-ignored entries from the tree',
   tipIgnoreModeNormal: 'Show ignored entries normally with an ignored pill',
+  notGitBadge: 'No Git',
+  statusNotGit: 'Local folder · No Git',
+  tipNotGitBadge: 'Not a Git repository (no .git detected)\nBranch switching, Git badges, Diff, and .gitignore styling are inactive',
+  settingsNotGitNote: 'Not a Git repository — Git rules below will apply when viewing a Git project.',
+  branchPopoverTitle: 'Switch Git Branch',
+  branchDetachedBadge: 'detached',
+  branchSearchPlaceholder: 'Filter branches or type a new name…',
+  branchLocalGroup: 'Local branches',
+  branchRemoteGroup: 'Remote branches (checkout & track)',
+  branchRemoteTag: 'remote',
+  branchLoading: 'Loading branches…',
+  branchEmpty: 'No matching branches',
+  branchCreateFromHead: (name) => `Create & switch to "${name}"`,
+  branchSwitching: 'Switching…',
+  branchViewChanges: (count) => `View ${count} changes`,
+  toastBranchSwitched: (name) => `Switched to branch ${name}`,
+  toastBranchTabClosed: (count) => `Closed ${count} tab(s) not present on target branch`,
+  tipStatusBranch: (branch, isDetached) =>
+    isDetached ? `Detached HEAD (${branch}) — click to switch branch` : `Git branch: ${branch} — click to switch or create branch`,
+  tipBranchRefresh: 'Refresh local and remote branches',
+  tipBranchItemLocal: (name, current, sha, track, subject) => {
+    const head = current ? `Current branch: ${name} (${sha})` : `Switch to local branch: ${name} (${sha})`;
+    const parts = [head];
+    if (track) parts.push(`Tracking: ${track}`);
+    if (subject) parts.push(`Latest commit: ${subject}`);
+    return parts.join('\n');
+  },
+  tipBranchItemRemote: (name, sha, subject) => {
+    const parts = [`Create local tracking branch and switch to ${name} (${sha})`];
+    if (subject) parts.push(`Latest commit: ${subject}`);
+    return parts.join('\n');
+  },
+  tipBranchCreate: (name) => `Create new branch "${name}" from current HEAD and switch to it`,
 };
 
 export function getMessages(lang: Lang): Messages {

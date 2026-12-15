@@ -26,6 +26,8 @@ import type {
   FileReadResult,
   FolderStyle,
   FolderTheme,
+  GitBranchItem,
+  GitBranchListResult,
   GitSummary,
   IgnoreMode,
   SearchContentMatch,
@@ -171,6 +173,13 @@ const state = {
   diffData: null as { relPath: string; hasDiff: boolean; diff: string; truncated: boolean } | null,
   loadingDiff: false,
   settingsOpen: false,
+  branchOpen: false,
+  branchAnchor: 'top' as 'top' | 'bottom',
+  branchLoading: false,
+  branchSwitching: false,
+  branchFilter: '',
+  branchError: '',
+  branches: [] as GitBranchItem[],
   contextMenu: null as ContextMenuState | null,
   modal: null as ModalState | null,
   inlineOp: null as InlineOp | null,
@@ -606,6 +615,9 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
       state.git = listing.git ?? state.git;
       state.dirCache.set('', listing);
     }
+    if (!state.git.isRepo && state.paneTab === 'changes') {
+      state.paneTab = 'files';
+    }
     applyStyleVars();
     renderTopbar();
     renderTreePane();
@@ -623,6 +635,13 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   state.workspaces = workspaces;
   state.prefs = prefs;
   state.git = listing?.git ?? { ...EMPTY_GIT };
+  if (!state.git.isRepo && state.paneTab === 'changes') {
+    state.paneTab = 'files';
+  }
+  state.branchOpen = false;
+  state.branchFilter = '';
+  state.branchError = '';
+  state.branches = [];
   state.dirCache.clear();
   if (listing) state.dirCache.set('', listing);
   state.expanded = new Set(['']);
@@ -888,6 +907,123 @@ async function loadChangedFiles(forceRefresh = true): Promise<void> {
     renderTreePane();
     renderStatusbar();
   }
+}
+
+async function loadGitBranches(): Promise<void> {
+  if (!state.git.isRepo) return;
+  state.branchLoading = true;
+  state.branchError = '';
+  renderOverlay();
+  try {
+    const res = await callAction<GitBranchListResult>('git_branches', { root: state.root });
+    state.branches = res.branches ?? [];
+    if (res.isRepo && res.current) {
+      state.git = { ...state.git, branch: res.current, isDetached: res.isDetached };
+    }
+  } catch (err) {
+    state.branchError = err instanceof Error ? err.message : String(err);
+  } finally {
+    state.branchLoading = false;
+    renderTopbar();
+    renderStatusbar();
+    renderOverlay();
+  }
+}
+
+function toggleBranchPopover(anchor: 'top' | 'bottom'): void {
+  if (!state.git.isRepo) return;
+  if (state.branchOpen && state.branchAnchor === anchor) {
+    state.branchOpen = false;
+    renderTopbar();
+    renderStatusbar();
+    renderOverlay();
+    return;
+  }
+  state.settingsOpen = false;
+  state.contextMenu = null;
+  state.branchOpen = true;
+  state.branchAnchor = anchor;
+  state.branchFilter = '';
+  state.branchError = '';
+  renderTopbar();
+  renderStatusbar();
+  renderOverlay();
+  requestAnimationFrame(() => elOverlay.querySelector<HTMLInputElement>('#branch-filter-input')?.focus());
+  void loadGitBranches();
+}
+
+async function reloadOpenTabsAfterBranchSwitch(): Promise<void> {
+  if (state.openTabs.length === 0) return;
+  const snapshot = [...state.openTabs];
+  const missingAbs: string[] = [];
+  for (const tab of snapshot) {
+    try {
+      const res = await callAction<{ file: FileReadResult }>('read_file', {
+        root: state.root,
+        relPath: tab.relPath,
+      });
+      tab.file = res.file;
+      tab.editDraft = res.file.content ?? '';
+      tab.dirty = false;
+      tab.diffData = null;
+      if (state.activeTabPath === tab.absPath) {
+        syncStateFromTab(tab);
+      }
+    } catch {
+      missingAbs.push(tab.absPath);
+    }
+  }
+  for (const abs of missingAbs) {
+    forceCloseTab(abs);
+  }
+  if (missingAbs.length > 0) {
+    showToast(t().toastBranchTabClosed(missingAbs.length), 'info');
+  }
+  renderViewerPane();
+  renderStatusbar();
+}
+
+function switchGitBranch(branch: string, opts: { kind?: 'local' | 'remote'; create?: boolean } = {}): void {
+  const target = branch.trim();
+  if (!target || state.branchSwitching || !state.git.isRepo) return;
+  if (!opts.create && opts.kind !== 'remote' && target === state.git.branch && !state.git.isDetached) {
+    state.branchOpen = false;
+    renderTopbar();
+    renderStatusbar();
+    renderOverlay();
+    return;
+  }
+  guardAllUnsaved(() => {
+    void (async () => {
+      state.branchSwitching = true;
+      state.branchError = '';
+      renderOverlay();
+      try {
+        const res = await callAction<{ branch: string; git: GitSummary }>('git_checkout', {
+          root: state.root,
+          branch: target,
+          kind: opts.kind,
+          create: opts.create,
+        });
+        state.git = res.git;
+        state.branchOpen = false;
+        state.branchSwitching = false;
+        state.branchFilter = '';
+        state.branchError = '';
+        state.dirCache.clear();
+        state.changedFiles = [];
+        renderTopbar();
+        renderStatusbar();
+        renderOverlay();
+        showToast(t().toastBranchSwitched(res.branch), 'ok');
+        await Promise.all([refreshExpandedDirs(true), reloadOpenTabsAfterBranchSwitch()]);
+      } catch (err) {
+        state.branchSwitching = false;
+        state.branchError = err instanceof Error ? err.message : String(err);
+        renderOverlay();
+      }
+    })();
+  });
 }
 
 async function runSearch(): Promise<void> {
@@ -1576,12 +1712,18 @@ function renderTopbar(): void {
   }
 
   const gitPillHtml = state.git.isRepo
-    ? `<button class="git-pill${state.git.changedCount > 0 ? ' has-changes' : ''}" data-action="open-changes" data-tip="${escapeHtml(msg.tipGitPill(state.git.branch, state.git.changedCount, state.git.repoRoot))}">
+    ? `<button class="git-pill${state.git.changedCount > 0 ? ' has-changes' : ''}${state.branchOpen ? ' active' : ''}" data-action="toggle-branches" data-tip="${escapeHtml(msg.tipGitPill(state.git.branch, state.git.changedCount, state.git.repoRoot))}">
         ${ICONS.gitBranch}
-        <span>${escapeHtml(state.git.branch)}</span>
+        <span class="git-pill-name">${escapeHtml(state.git.branch)}</span>
         ${state.git.changedCount > 0 ? `<span class="git-count">${state.git.changedCount}</span>` : ''}
+        ${ICONS.chevronDown}
       </button>`
-    : '';
+    : state.bootstrapped && !state.loadingRoot
+      ? `<span class="git-pill not-git" data-tip="${escapeHtml(msg.tipNotGitBadge)}">
+          ${ICONS.folderPlain}
+          <span>${escapeHtml(msg.notGitBadge)}</span>
+        </span>`
+      : '';
 
   elTopbar.innerHTML = `
     <div class="ws-picker">
@@ -1716,10 +1858,14 @@ function renderTreePane(): void {
     <div class="tree-header">
       <div class="pane-tabs">
         <button class="pane-tab${state.paneTab === 'files' ? ' active' : ''}" data-tab="files" data-tip="${escapeHtml(msg.tipTabFiles)}">${escapeHtml(msg.tabFiles)}</button>
-        <button class="pane-tab${state.paneTab === 'changes' ? ' active' : ''}" data-tab="changes" data-tip="${escapeHtml(msg.tipTabChanges(state.git.changedCount))}">
-          ${escapeHtml(msg.tabChanges)}
-          ${state.git.changedCount > 0 ? `<span class="tab-badge">${state.git.changedCount}</span>` : ''}
-        </button>
+        ${
+          state.git.isRepo
+            ? `<button class="pane-tab${state.paneTab === 'changes' ? ' active' : ''}" data-tab="changes" data-tip="${escapeHtml(msg.tipTabChanges(state.git.changedCount))}">
+                ${escapeHtml(msg.tabChanges)}
+                ${state.git.changedCount > 0 ? `<span class="tab-badge">${state.git.changedCount}</span>` : ''}
+              </button>`
+            : ''
+        }
         <button class="pane-tab${state.paneTab === 'search' ? ' active' : ''}" data-tab="search" data-tip="${escapeHtml(msg.tipTabSearch)}">${escapeHtml(msg.tabSearch)}</button>
       </div>
       <div class="tree-actions">
@@ -2368,6 +2514,15 @@ function renderStatusbar(): void {
         : msg.ignoreModeNormal;
 
   const leftItems: string[] = [];
+  if (state.git.isRepo) {
+    leftItems.push(
+      `<span class="status-item status-branch${state.branchOpen ? ' active' : ''}" data-status-act="toggle-branches" data-tip="${escapeHtml(msg.tipStatusBranch(state.git.branch, state.git.isDetached))}">${ICONS.gitBranch} ${escapeHtml(state.git.branch)}${state.git.isDetached ? ` (${escapeHtml(msg.branchDetachedBadge)})` : ''}</span>`,
+    );
+  } else if (state.bootstrapped && !state.loadingRoot) {
+    leftItems.push(
+      `<span class="status-item status-nongit" data-tip="${escapeHtml(msg.tipNotGitBadge)}">${escapeHtml(msg.statusNotGit)}</span>`,
+    );
+  }
   if (rootListing) {
     leftItems.push(`<span class="status-item" data-tip="${escapeHtml(msg.tipStatusItems)}">${escapeHtml(msg.statusItems(rootListing.totalCount))}</span>`);
   }
@@ -2407,6 +2562,9 @@ function renderStatusbar(): void {
 
 function renderOverlay(): void {
   if (state.contextMenu || state.modal) hideTooltip();
+  const activeEl = document.activeElement;
+  const wasBranchInputFocused = activeEl?.id === 'branch-filter-input';
+  const branchSelStart = activeEl instanceof HTMLInputElement ? activeEl.selectionStart : null;
   const msg = t();
   const parts: string[] = [];
 
@@ -2474,8 +2632,9 @@ function renderOverlay(): void {
           <div style="font-size:11px;color:var(--txt-2);margin-top:4px">${escapeHtml(msg.folderThemeLabel)}</div>
           <div class="theme-grid">${folderThemeChips}</div>
         </div>
-        <div class="pop-section">
+        <div class="pop-section${state.bootstrapped && !state.git.isRepo ? ' is-inactive' : ''}">
           <div class="pop-title">${escapeHtml(msg.gitSettingsTitle)}</div>
+          ${state.bootstrapped && !state.git.isRepo ? `<div class="pop-note">${escapeHtml(msg.settingsNotGitNote)}</div>` : ''}
           <div class="seg-group">
             <button class="seg-btn${p.ignoreMode === 'dim' ? ' active' : ''}" data-pref-ignore="dim" data-tip="${escapeHtml(msg.tipIgnoreModeDim)}">${escapeHtml(msg.ignoreModeDim)}</button>
             <button class="seg-btn${p.ignoreMode === 'hide' ? ' active' : ''}" data-pref-ignore="hide" data-tip="${escapeHtml(msg.tipIgnoreModeHide)}">${escapeHtml(msg.ignoreModeHide)}</button>
@@ -2520,6 +2679,83 @@ function renderOverlay(): void {
             </div>
           </div>
         </div>
+      </div>
+    `);
+  }
+
+  if (state.branchOpen && state.git.isRepo) {
+    const q = state.branchFilter.trim();
+    const qLower = q.toLowerCase();
+    const localList = state.branches.filter((b) => b.kind === 'local' && (!qLower || b.name.toLowerCase().includes(qLower)));
+    const remoteList = state.branches.filter((b) => b.kind === 'remote' && (!qLower || b.name.toLowerCase().includes(qLower)));
+    const exactLocalExists = q ? state.branches.some((b) => b.kind === 'local' && b.name === q) : false;
+    const canOfferCreate = Boolean(q && !exactLocalExists && !/\s/.test(q) && !q.startsWith('-'));
+
+    const renderBranchItem = (b: GitBranchItem) => {
+      const tip =
+        b.kind === 'local'
+          ? msg.tipBranchItemLocal(b.name, b.current, b.shortSha, b.track, b.subject)
+          : msg.tipBranchItemRemote(b.name, b.shortSha, b.subject);
+      return `
+        <button class="branch-item${b.current ? ' current' : ''}" data-branch-pick="${escapeHtml(b.name)}" data-branch-kind="${b.kind}" data-tip="${escapeHtml(tip)}" ${state.branchSwitching ? 'disabled' : ''}>
+          <span class="branch-item-left">
+            ${b.current ? ICONS.check : ICONS.gitBranch}
+            <span class="branch-name">${escapeHtml(b.name)}</span>
+          </span>
+          <span class="branch-meta">
+            ${b.track ? `<span class="branch-track">${escapeHtml(b.track)}</span>` : ''}
+            ${b.kind === 'remote' ? `<span class="branch-remote-tag">${escapeHtml(msg.branchRemoteTag)}</span>` : ''}
+            ${b.shortSha ? `<span class="branch-sha">${escapeHtml(b.shortSha)}</span>` : ''}
+          </span>
+        </button>
+      `;
+    };
+
+    let listHtml = '';
+    if (state.branchLoading && state.branches.length === 0) {
+      listHtml = `<div class="branch-empty">${escapeHtml(msg.branchLoading)}</div>`;
+    } else {
+      const blocks: string[] = [];
+      if (localList.length > 0) {
+        blocks.push(`<div class="branch-group-label">${escapeHtml(msg.branchLocalGroup)}</div>`);
+        blocks.push(localList.map(renderBranchItem).join(''));
+      }
+      if (remoteList.length > 0) {
+        blocks.push(`<div class="branch-group-label">${escapeHtml(msg.branchRemoteGroup)}</div>`);
+        blocks.push(remoteList.map(renderBranchItem).join(''));
+      }
+      if (blocks.length === 0 && !canOfferCreate) {
+        blocks.push(`<div class="branch-empty">${escapeHtml(msg.branchEmpty)}</div>`);
+      }
+      if (canOfferCreate) {
+        blocks.push(`
+          <button class="branch-item branch-create" data-branch-create="${escapeHtml(q)}" data-tip="${escapeHtml(msg.tipBranchCreate(q))}" ${state.branchSwitching ? 'disabled' : ''}>
+            <span class="branch-item-left">${ICONS.plus}<span class="branch-name">${escapeHtml(msg.branchCreateFromHead(q))}</span></span>
+          </button>
+        `);
+      }
+      listHtml = blocks.join('');
+    }
+
+    parts.push(`
+      <div class="branch-popover${state.branchAnchor === 'bottom' ? ' anchor-bottom' : ''}" id="branch-popover">
+        <div class="branch-pop-head">
+          <span class="branch-pop-title">
+            ${ICONS.gitBranch}
+            <span>${escapeHtml(state.branchSwitching ? msg.branchSwitching : msg.branchPopoverTitle)}</span>
+            ${state.git.isDetached ? `<span class="branch-detached-tag">${escapeHtml(msg.branchDetachedBadge)}</span>` : ''}
+          </span>
+          <span class="branch-pop-actions">
+            ${state.git.changedCount > 0 ? `<button class="branch-changes-link" data-branch-act="open-changes" data-tip="${escapeHtml(msg.tipTabChanges(state.git.changedCount))}">${escapeHtml(msg.branchViewChanges(state.git.changedCount))}</button>` : ''}
+            <button class="row-mini-btn" data-branch-act="refresh" data-tip="${escapeHtml(msg.tipBranchRefresh)}">${ICONS.refresh}</button>
+          </span>
+        </div>
+        <div class="filter-input-box">
+          ${ICONS.search}
+          <input class="filter-input" id="branch-filter-input" type="text" value="${escapeHtml(state.branchFilter)}" placeholder="${escapeHtml(msg.branchSearchPlaceholder)}" spellcheck="false" />
+        </div>
+        ${state.branchError ? `<div class="branch-err">${escapeHtml(state.branchError)}</div>` : ''}
+        <div class="branch-list">${listHtml}</div>
       </div>
     `);
   }
@@ -2652,7 +2888,13 @@ function renderOverlay(): void {
   }
 
   elOverlay.innerHTML = parts.join('');
-  if (state.modal?.kind === 'move') {
+  if (wasBranchInputFocused && state.branchOpen) {
+    const inp = elOverlay.querySelector<HTMLInputElement>('#branch-filter-input');
+    if (inp) {
+      inp.focus();
+      if (branchSelStart !== null) inp.setSelectionRange(branchSelStart, branchSelStart);
+    }
+  } else if (state.modal?.kind === 'move') {
     requestAnimationFrame(() => {
       const inp = elOverlay.querySelector<HTMLInputElement>('#move-modal-input');
       inp?.focus();
@@ -2771,9 +3013,13 @@ function mountShell(): void {
       if (parent !== state.root) void switchRoot(parent);
     } else if (act === 'toggle-settings') {
       state.settingsOpen = !state.settingsOpen;
+      state.branchOpen = false;
       state.contextMenu = null;
       renderTopbar();
+      renderStatusbar();
       renderOverlay();
+    } else if (act === 'toggle-branches') {
+      toggleBranchPopover('top');
     } else if (act === 'open-changes') {
       state.paneTab = 'changes';
       state.showViewerInCompact = false;
@@ -2909,7 +3155,10 @@ function mountShell(): void {
     if (!entry) return;
     state.selectedPath = entry.relPath;
     state.settingsOpen = false;
+    state.branchOpen = false;
     state.contextMenu = { kind: 'tree', x: ev.clientX, y: ev.clientY, entry };
+    renderTopbar();
+    renderStatusbar();
     renderTreePane();
     renderOverlay();
   });
@@ -3059,7 +3308,10 @@ function mountShell(): void {
     if (tabEl?.dataset.tabAbs) {
       ev.preventDefault();
       state.settingsOpen = false;
+      state.branchOpen = false;
       state.contextMenu = { kind: 'tab', x: ev.clientX, y: ev.clientY, absPath: tabEl.dataset.tabAbs };
+      renderTopbar();
+      renderStatusbar();
       renderOverlay();
       return;
     }
@@ -3069,6 +3321,7 @@ function mountShell(): void {
       if (sel) {
         ev.preventDefault();
         state.settingsOpen = false;
+        state.branchOpen = false;
         state.contextMenu = {
           kind: 'editor',
           x: ev.clientX,
@@ -3077,6 +3330,8 @@ function mountShell(): void {
           selection: sel.text,
           lineRange: sel.lineRange,
         };
+        renderTopbar();
+        renderStatusbar();
         renderOverlay();
       }
     }
@@ -3203,18 +3458,50 @@ function mountShell(): void {
     }
   });
 
-  // Statusbar font size controls
+  // Statusbar font size & branch switcher controls
   elStatusbar.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-status-act]');
     if (!btn) return;
     const act = btn.dataset.statusAct;
     if (act === 'font-inc') void updatePrefs({ fontSize: Math.min(20, state.prefs.fontSize + 1) }, false);
     else if (act === 'font-dec') void updatePrefs({ fontSize: Math.max(10, state.prefs.fontSize - 1) }, false);
+    else if (act === 'toggle-branches') toggleBranchPopover('bottom');
   });
 
-  // Overlay events (settings popover, context menu, modals)
+  // Overlay events (settings popover, branch switcher, context menu, modals)
   elOverlay.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
+
+    const branchPick = target.closest<HTMLElement>('[data-branch-pick]');
+    if (branchPick?.dataset.branchPick) {
+      switchGitBranch(branchPick.dataset.branchPick, {
+        kind: (branchPick.dataset.branchKind as 'local' | 'remote') || 'local',
+      });
+      return;
+    }
+
+    const branchCreate = target.closest<HTMLElement>('[data-branch-create]');
+    if (branchCreate?.dataset.branchCreate) {
+      switchGitBranch(branchCreate.dataset.branchCreate, { create: true });
+      return;
+    }
+
+    const branchAct = target.closest<HTMLElement>('[data-branch-act]')?.dataset.branchAct;
+    if (branchAct) {
+      if (branchAct === 'refresh') {
+        void loadGitBranches();
+      } else if (branchAct === 'open-changes') {
+        state.branchOpen = false;
+        state.paneTab = 'changes';
+        state.showViewerInCompact = false;
+        syncCompactClass();
+        renderTopbar();
+        renderStatusbar();
+        renderOverlay();
+        void loadChangedFiles(true);
+      }
+      return;
+    }
 
     const ignoreBtn = target.closest<HTMLElement>('[data-pref-ignore]');
     if (ignoreBtn) {
@@ -3389,10 +3676,40 @@ function mountShell(): void {
       applyStyleVars();
       const label = target.nextElementSibling;
       if (label) label.textContent = `${Math.round(state.prefs.ignoreOpacity * 100)}%`;
+    } else if (target.id === 'branch-filter-input') {
+      state.branchFilter = target.value;
+      state.branchError = '';
+      renderOverlay();
     }
   });
 
   elOverlay.addEventListener('keydown', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.id === 'branch-filter-input') {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        const q = state.branchFilter.trim();
+        if (!q) return;
+        const exact = state.branches.find((b) => b.name === q);
+        if (exact) {
+          switchGitBranch(exact.name, { kind: exact.kind });
+          return;
+        }
+        const filtered = state.branches.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
+        if (filtered.length === 1) {
+          switchGitBranch(filtered[0].name, { kind: filtered[0].kind });
+        } else if (!/\s/.test(q) && !q.startsWith('-')) {
+          switchGitBranch(q, { create: true });
+        }
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        state.branchOpen = false;
+        renderTopbar();
+        renderStatusbar();
+        renderOverlay();
+      }
+      return;
+    }
     if (ev.key === 'Enter' && state.modal?.kind === 'move') {
       ev.preventDefault();
       const inp = elOverlay.querySelector<HTMLInputElement>('#move-modal-input');
@@ -3424,6 +3741,17 @@ function mountShell(): void {
       renderTopbar();
       renderOverlay();
     }
+    if (
+      state.branchOpen &&
+      !target.closest('#branch-popover') &&
+      !target.closest('[data-action="toggle-branches"]') &&
+      !target.closest('[data-status-act="toggle-branches"]')
+    ) {
+      state.branchOpen = false;
+      renderTopbar();
+      renderStatusbar();
+      renderOverlay();
+    }
   });
 
   // Show floating cite chip at top-right of selected code after drag or double/triple click.
@@ -3452,12 +3780,14 @@ function mountShell(): void {
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's' && state.openFile) {
       ev.preventDefault();
       if (state.dirty) void saveCurrentFile();
-    } else if (ev.key === 'Escape' && (state.modal || state.contextMenu || state.settingsOpen || elSelFloat)) {
+    } else if (ev.key === 'Escape' && (state.modal || state.contextMenu || state.settingsOpen || state.branchOpen || elSelFloat)) {
       hideSelectionFloat();
       state.modal = null;
       state.contextMenu = null;
       state.settingsOpen = false;
+      state.branchOpen = false;
       renderTopbar();
+      renderStatusbar();
       renderOverlay();
     }
   });

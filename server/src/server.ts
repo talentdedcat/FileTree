@@ -29,11 +29,13 @@ import {
 } from './fs_ops.js';
 import {
   buildGitSummary,
+  checkoutGitBranch,
   detectGitRepo,
   explainGitIgnore,
   getGitDiff,
   getGitStatus,
   listChangedFilesUnderRoot,
+  listGitBranches,
 } from './git.js';
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
 
@@ -650,6 +652,50 @@ export function createFileTreeServer(dataDir: string): McpServer {
         }
         const res = await getGitDiff(repo.repoRoot, absPath);
         return okResult('ok', { kind: 'git_diff', relPath: normRel, ...res });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_git_branches',
+    {
+      description: 'List local and remote Git branches for the workspace repository.',
+      inputSchema: z.object({
+        root: z.string().min(1),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ root }) => {
+      try {
+        const validRoot = validateRootDir(root);
+        const result = await listGitBranches(validRoot);
+        return okResult('ok', { kind: 'git_branches', ...result });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_git_checkout',
+    {
+      description: 'Switch to an existing local/remote Git branch or create a new branch from HEAD.',
+      inputSchema: z.object({
+        root: z.string().min(1),
+        branch: z.string().min(1),
+        kind: z.enum(['local', 'remote']).optional(),
+        create: z.boolean().optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ root, branch, kind, create }) => {
+      try {
+        const validRoot = validateRootDir(root);
+        clearWarmCache();
+        const result = await checkoutGitBranch(validRoot, { branch, kind, create });
+        return okResult(`Switched to ${result.branch}`, { kind: 'git_checkout', ...result });
       } catch (err) {
         return errResult(err);
       }

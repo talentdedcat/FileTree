@@ -11,6 +11,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
   ChangedFileItem,
+  GitBranchItem,
+  GitBranchListResult,
   GitIgnoreRuleInfo,
   GitStatusBadge,
   GitStatusKind,
@@ -544,4 +546,162 @@ export async function gitGrepSearch(
     if (matches.length >= limit) break;
   }
   return matches;
+}
+
+/**
+ * List local and switchable remote Git branches sorted by most recent commit date.
+ */
+export async function listGitBranches(dirPath: string): Promise<GitBranchListResult> {
+  const repo = await detectGitRepo(dirPath, true);
+  if (!repo.isRepo) {
+    return {
+      isRepo: false,
+      repoRoot: '',
+      current: '',
+      isDetached: false,
+      branches: [],
+    };
+  }
+
+  const res = await runGit(repo.repoRoot, [
+    'for-each-ref',
+    '--sort=-committerdate',
+    '--format=%(HEAD)%09%(refname)%09%(refname:short)%09%(objectname:short)%09%(upstream:short)%09%(upstream:track,nobracket)%09%(subject)',
+    'refs/heads',
+    'refs/remotes',
+  ]);
+
+  const localBranches: GitBranchItem[] = [];
+  const remoteBranches: GitBranchItem[] = [];
+  const localNames = new Set<string>();
+
+  if (res.code === 0 && res.stdout) {
+    for (const rawLine of res.stdout.split(/\r?\n/)) {
+      if (!rawLine) continue;
+      const parts = rawLine.split('\t');
+      if (parts.length < 4) continue;
+      const headMark = parts[0];
+      const fullRef = parts[1];
+      const shortName = parts[2];
+      const shortSha = parts[3] || '';
+      const upstream = parts[4] || undefined;
+      const track = parts[5] || undefined;
+      const subject = parts.slice(6).join('\t').slice(0, 120) || undefined;
+
+      if (fullRef.startsWith('refs/heads/')) {
+        localNames.add(shortName);
+        localBranches.push({
+          name: shortName,
+          ref: fullRef,
+          kind: 'local',
+          current: headMark === '*',
+          shortSha,
+          upstream,
+          track,
+          subject,
+        });
+      } else if (fullRef.startsWith('refs/remotes/')) {
+        // Skip symbolic remote HEAD pointers like refs/remotes/origin/HEAD.
+        if (fullRef.endsWith('/HEAD') || shortName.endsWith('/HEAD')) continue;
+        remoteBranches.push({
+          name: shortName,
+          ref: fullRef,
+          kind: 'remote',
+          current: false,
+          shortSha,
+          subject,
+        });
+      }
+    }
+  }
+
+  // Keep current branch pinned at the top of local branches.
+  localBranches.sort((a, b) => (a.current === b.current ? 0 : a.current ? -1 : 1));
+
+  // Exclude remote branches that already have a local branch of the same short name.
+  const filteredRemotes = remoteBranches.filter((b) => {
+    const slash = b.name.indexOf('/');
+    const shortLocal = slash >= 0 ? b.name.slice(slash + 1) : b.name;
+    return !localNames.has(shortLocal);
+  });
+
+  const branches = [...localBranches, ...filteredRemotes].slice(0, 200);
+  return {
+    isRepo: true,
+    repoRoot: repo.repoRoot,
+    current: repo.branch,
+    isDetached: repo.isDetached,
+    branches,
+  };
+}
+
+/**
+ * Safely switch to an existing local/remote branch or create a new branch from HEAD.
+ * Never force-discards uncommitted changes; returns Git's error verbatim on conflicts.
+ */
+export async function checkoutGitBranch(
+  dirPath: string,
+  opts: { branch: string; kind?: 'local' | 'remote'; create?: boolean },
+): Promise<{ branch: string; git: GitSummary }> {
+  const repo = await detectGitRepo(dirPath, true);
+  if (!repo.isRepo) {
+    const err = new Error('Current directory is not a Git repository.');
+    (err as Error & { code?: string }).code = 'ENOTREPO';
+    throw err;
+  }
+
+  const branch = opts.branch.trim();
+  if (!branch || branch.startsWith('-') || /[\0\r\n]/.test(branch)) {
+    const err = new Error('Invalid branch name.');
+    (err as Error & { code?: string }).code = 'EINVAL';
+    throw err;
+  }
+
+  let res: { stdout: string; stderr: string; code: number };
+
+  if (opts.create) {
+    const valid = await runGit(repo.repoRoot, ['check-ref-format', '--branch', branch]);
+    if (valid.code !== 0) {
+      const err = new Error(`Invalid Git branch name: ${branch}`);
+      (err as Error & { code?: string }).code = 'EINVAL';
+      throw err;
+    }
+    res = await runGit(repo.repoRoot, ['checkout', '-b', branch]);
+  } else if (opts.kind === 'remote') {
+    const verify = await runGit(repo.repoRoot, ['show-ref', '--verify', '--quiet', `refs/remotes/${branch}`]);
+    if (verify.code !== 0) {
+      const err = new Error(`Remote branch not found: ${branch}`);
+      (err as Error & { code?: string }).code = 'ENOENT';
+      throw err;
+    }
+    const slash = branch.indexOf('/');
+    const localName = slash >= 0 ? branch.slice(slash + 1) : branch;
+    const hasLocal = await runGit(repo.repoRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${localName}`]);
+    res =
+      hasLocal.code === 0
+        ? await runGit(repo.repoRoot, ['checkout', localName])
+        : await runGit(repo.repoRoot, ['checkout', '-b', localName, '--track', branch]);
+  } else {
+    const verify = await runGit(repo.repoRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (verify.code !== 0) {
+      const err = new Error(`Local branch not found: ${branch}`);
+      (err as Error & { code?: string }).code = 'ENOENT';
+      throw err;
+    }
+    res = await runGit(repo.repoRoot, ['checkout', branch]);
+  }
+
+  if (res.code !== 0) {
+    const detail = (res.stderr || res.stdout || 'Failed to switch branch').trim();
+    const err = new Error(detail);
+    (err as Error & { code?: string }).code = 'EGITCHECKOUT';
+    throw err;
+  }
+
+  invalidateGitCache();
+  const { repo: nextRepo, snapshot } = await getGitStatus(dirPath, true);
+  return {
+    branch: nextRepo.branch,
+    git: buildGitSummary(nextRepo, snapshot),
+  };
 }

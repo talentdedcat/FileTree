@@ -102,6 +102,8 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
 
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
   assert.ok(appTools.some((x) => x.name === 'app_bootstrap'), 'app_bootstrap fallback must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_git_branches'), 'app_git_branches must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_git_checkout'), 'app_git_checkout must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
   assert.equal(appTools.some((x) => x.name === 'app_download_entry'), false, 'download tool must not be registered');
   assert.ok(appTools.length >= 11, 'expected all app-only tools');
@@ -126,6 +128,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(html.includes('<!doctype html>') && html.includes('.is-ignored'), 'UI HTML bundle must be populated');
   assert.ok(html.includes('.sel-float-btn') && html.includes('.just-cited'), 'UI HTML must include floating cite chip and transient flash styles');
   assert.ok(html.includes('.ft-tooltip') && html.includes('data-tip'), 'UI HTML must include delayed bilingual tooltip support');
+  assert.ok(html.includes('.branch-popover') && html.includes('.not-git'), 'UI HTML must include Git branch switcher and non-Git indicator styles');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
   assert.ok(Buffer.byteLength(html, 'utf8') < 300 * 1024, `Served UI HTML (with SSR boot) should stay compact (<300 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
@@ -213,6 +216,72 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(diffRes.structuredContent.hasDiff, true);
   assert.ok(diffRes.structuredContent.diff.includes('+Modified line.'));
+
+  // 4b. Verify Git branch listing, creation, switching, and validation
+  const branchesInit = await client.callTool({
+    name: 'app_git_branches',
+    arguments: { root: repoDir },
+  });
+  assert.equal(branchesInit.structuredContent.isRepo, true);
+  const origBranch = branchesInit.structuredContent.current;
+  assert.ok(origBranch && branchesInit.structuredContent.branches.some((b) => b.name === origBranch && b.current));
+
+  const createBranchRes = await client.callTool({
+    name: 'app_git_checkout',
+    arguments: { root: repoDir, branch: 'feat/branch-switcher', create: true },
+  });
+  assert.equal(createBranchRes.isError, undefined);
+  assert.equal(createBranchRes.structuredContent.branch, 'feat/branch-switcher');
+  assert.equal(createBranchRes.structuredContent.git.branch, 'feat/branch-switcher');
+
+  const branchesAfter = await client.callTool({
+    name: 'app_git_branches',
+    arguments: { root: repoDir },
+  });
+  assert.equal(branchesAfter.structuredContent.current, 'feat/branch-switcher');
+  assert.ok(branchesAfter.structuredContent.branches.some((b) => b.name === origBranch && !b.current));
+
+  const switchBackRes = await client.callTool({
+    name: 'app_git_checkout',
+    arguments: { root: repoDir, branch: origBranch, kind: 'local' },
+  });
+  assert.equal(switchBackRes.isError, undefined);
+  assert.equal(switchBackRes.structuredContent.branch, origBranch);
+
+  const badBranchRes = await client.callTool({
+    name: 'app_git_checkout',
+    arguments: { root: repoDir, branch: '-invalid', create: true },
+  });
+  assert.equal(badBranchRes.isError, true);
+
+  // 4c. Verify graceful non-Git directory handling
+  const nonGitDir = path.join(base, 'plain-folder');
+  fs.mkdirSync(nonGitDir, { recursive: true });
+  fs.writeFileSync(path.join(nonGitDir, 'notes.txt'), 'not a git repository\n', 'utf8');
+
+  const nonGitList = await client.callTool({
+    name: 'app_list_dir',
+    arguments: { root: nonGitDir, relPath: '' },
+  });
+  assert.equal(nonGitList.isError, undefined);
+  assert.equal(nonGitList.structuredContent.listing.git.isRepo, false);
+  assert.equal(nonGitList.structuredContent.listing.git.branch, '');
+  assert.ok(nonGitList.structuredContent.listing.entries.some((e) => e.name === 'notes.txt' && !e.ignored));
+
+  const nonGitBranches = await client.callTool({
+    name: 'app_git_branches',
+    arguments: { root: nonGitDir },
+  });
+  assert.equal(nonGitBranches.isError, undefined);
+  assert.equal(nonGitBranches.structuredContent.isRepo, false);
+  assert.deepEqual(nonGitBranches.structuredContent.branches, []);
+
+  const nonGitCheckout = await client.callTool({
+    name: 'app_git_checkout',
+    arguments: { root: nonGitDir, branch: 'main' },
+  });
+  assert.equal(nonGitCheckout.isError, true);
+  assert.equal(nonGitCheckout.structuredContent.code, 'ENOTREPO');
 
   // 5. Verify Create, Write + Conflict Guard, Rename, Duplicate, Delete
   const createdRes = await client.callTool({

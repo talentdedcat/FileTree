@@ -78,6 +78,25 @@ export interface GitSummary {
   conflictCount: number;
 }
 
+export interface GitBranchItem {
+  name: string;
+  ref: string;
+  kind: 'local' | 'remote';
+  current: boolean;
+  shortSha: string;
+  upstream?: string;
+  track?: string;
+  subject?: string;
+}
+
+export interface GitBranchListResult {
+  isRepo: boolean;
+  repoRoot: string;
+  current: string;
+  isDetached: boolean;
+  branches: GitBranchItem[];
+}
+
 export interface GitIgnoreRuleInfo {
   ignored: boolean;
   source: string;
