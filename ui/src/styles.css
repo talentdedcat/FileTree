@@ -928,10 +928,10 @@ button, input, select, textarea {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
-.icon-btn.attached {
-  background: color-mix(in srgb, var(--success) 15%, transparent);
+.icon-btn.just-cited {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 38%, transparent);
+  border-color: color-mix(in srgb, var(--success) 40%, transparent);
 }
 .ctx-item.active {
   color: var(--success);
@@ -2531,6 +2531,48 @@ kbd {
   gap: 8px;
   margin-top: 4px;
   flex-wrap: wrap;
+}
+
+/* Floating Selection Cite Chip */
+.sel-float-btn {
+  position: fixed;
+  z-index: 85;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--bd-1));
+  background: var(--bg-1);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--sans);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  white-space: nowrap;
+  animation: selFloatIn 0.12s ease-out;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+.sel-float-btn:hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.sel-float-btn.cited {
+  background: var(--success);
+  color: #fff;
+  border-color: var(--success);
+}
+.sel-float-btn .ic {
+  width: 12px;
+  height: 12px;
+}
+@keyframes selFloatIn {
+  from { opacity: 0; transform: translateY(3px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* Toast Notification */

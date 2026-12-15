@@ -46,6 +46,7 @@ export const ICONS = {
   more: uiSvg('<circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12" cy="8" r="1"/>'),
   rename: uiSvg('<path d="M2.5 11.5H13.5"/><path d="M4 8.5L9.75 2.75L12 5L6.25 10.75L3.5 11L4 8.5Z"/>'),
   duplicate: uiSvg('<rect x="5" y="5" width="8.5" height="8.5" rx="1.2"/><path d="M3 10.5V3H10.5"/>'),
+  check: uiSvg('<path d="M3.25 8.5L6.5 11.75L12.75 4.5"/>'),
 };
 
 // ---------------------------------------------------------------------------

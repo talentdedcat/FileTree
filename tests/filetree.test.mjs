@@ -115,6 +115,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
   const html = resContent.contents[0]?.text ?? '';
   assert.ok(html.includes('<!doctype html>') && html.includes('.is-ignored'), 'UI HTML bundle must be populated');
+  assert.ok(html.includes('.sel-float-btn') && html.includes('.just-cited'), 'UI HTML must include floating cite chip and transient flash styles');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
   assert.ok(Buffer.byteLength(html, 'utf8') < 10 * 1024 * 1024, 'UI HTML must be under 10 MiB');
 

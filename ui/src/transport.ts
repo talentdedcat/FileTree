@@ -1,6 +1,5 @@
 /**
- * Pluggable transport interface shared between the ultra-fast Sidecar UI
- * and the MCP App UI bundle.
+ * Transport interface and client-side download helpers for the FileTree MCP App UI.
  */
 
 export interface ChatAttachPayload {
@@ -41,15 +40,13 @@ export interface FileTreeTransport {
   readonly mode: 'mcp';
   canAttachToChat(): boolean;
   canOpenNativeFile(): boolean;
-  getAttachedPaths(): ReadonlySet<string>;
   getAttachedCount(): number;
   clearAttachedChat(): Promise<void>;
   call<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T>;
   openNativeFile(absPath: string): Promise<boolean>;
-  toggleAttachToChat(
+  citeToChat(
     payload: ChatAttachPayload,
-    opts?: { allowToggleOff?: boolean },
-  ): Promise<'attached' | 'updated' | 'detached' | 'unsupported'>;
+  ): Promise<'attached' | 'updated' | 'already_present' | 'unsupported'>;
   downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult>;
   setTabTitle(title: string | null): void;
   connect(handlers: TransportHandlers): Promise<void>;

@@ -1,9 +1,9 @@
 /**
- * FileTree shared frontend controller.
+ * FileTree frontend controller.
  *
- * Pure TypeScript + fine-grained DOM rendering with a pluggable transport
- * (zero-bloat loopback HTTP Sidecar or MCP App). Zero framework overhead,
- * exact Git-ignore visual styling, lazy tree browsing, search, viewing, editing, and CRUD.
+ * Pure TypeScript + fine-grained DOM rendering over the MCP App transport.
+ * Zero framework overhead, exact Git-ignore visual styling, lazy tree browsing,
+ * search, live editing, VS Code-style tabs, and chat citation.
  */
 
 import {
@@ -1030,13 +1030,21 @@ function getActiveViewerSelection(): { text: string; lineRange?: [number, number
     const selected = ta.value.slice(start, end);
     if (selected.trim()) {
       const startLine = ta.value.slice(0, start).split('\n').length;
-      const endLine = ta.value.slice(0, end).split('\n').length;
-      return { text: selected, lineRange: [startLine, endLine] };
+      const effectiveEnd = selected.endsWith('\n') && end > start ? end - 1 : end;
+      const endLine = ta.value.slice(0, effectiveEnd).split('\n').length;
+      return { text: selected, lineRange: [startLine, Math.max(startLine, endLine)] };
     }
   }
+  const codeView = elViewerPane.querySelector<HTMLElement>('.code-view');
   const selObj = window.getSelection();
   const domSel = selObj?.toString() ?? '';
-  if (domSel.trim() && selObj) {
+  if (
+    codeView &&
+    domSel.trim() &&
+    selObj &&
+    selObj.rangeCount > 0 &&
+    codeView.contains(selObj.getRangeAt(0).commonAncestorContainer)
+  ) {
     const anchorLine = (selObj.anchorNode instanceof Element ? selObj.anchorNode : selObj.anchorNode?.parentElement)
       ?.closest<HTMLElement>('.code-line[data-line]')?.dataset.line;
     const focusLine = (selObj.focusNode instanceof Element ? selObj.focusNode : selObj.focusNode?.parentElement)
@@ -1053,46 +1061,52 @@ function getActiveViewerSelection(): { text: string; lineRange?: [number, number
   return null;
 }
 
-function syncAttachButtonState(): void {
-  const file = state.openFile;
-  if (!file) return;
+let citeFlashTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flashCitedToolbarButton(): void {
   const btn = elViewerPane.querySelector<HTMLButtonElement>('[data-vact="attach-chat"]');
   if (!btn) return;
-  const isAttached = activeTransport.getAttachedPaths().has(file.absPath);
-  const count = activeTransport.getAttachedCount();
-  btn.classList.toggle('attached', isAttached);
-  btn.title = count > 0 ? `${isAttached ? t().detachFromChat : t().attachToChat} (${count})` : t().attachToChat;
+  if (citeFlashTimer) clearTimeout(citeFlashTimer);
+  btn.classList.add('just-cited');
+  citeFlashTimer = setTimeout(() => {
+    citeFlashTimer = null;
+    btn.classList.remove('just-cited');
+  }, 550);
 }
 
-async function runAttachPayload(payload: ChatAttachPayload, opts?: { allowToggleOff?: boolean }): Promise<void> {
+async function runAttachPayload(
+  payload: ChatAttachPayload,
+): Promise<'attached' | 'updated' | 'already_present' | 'unsupported' | 'error'> {
   const refText = buildCopyRefText(payload);
   const displayLabel = payload.lineRange
     ? `${payload.name}:L${payload.lineRange[0]}-${payload.lineRange[1]}`
     : payload.name;
   try {
-    const outcome = await activeTransport.toggleAttachToChat(payload, opts);
+    const outcome = await activeTransport.citeToChat(payload);
     if (outcome === 'attached') {
       void writeClipboardSilent(refText);
       showToast(t().toastAttached(displayLabel), 'ok');
+      flashCitedToolbarButton();
     } else if (outcome === 'updated') {
       void writeClipboardSilent(refText);
       showToast(t().toastAttachedUpdated(displayLabel), 'ok');
-    } else if (outcome === 'detached') {
-      showToast(t().toastDetached(displayLabel), 'info');
+      flashCitedToolbarButton();
+    } else if (outcome === 'already_present') {
+      showToast(t().toastAlreadyCited(displayLabel), 'info', 1800);
     } else {
       await writeClipboardSilent(refText);
       showToast(t().toastAttachUnsupported, 'info');
     }
-    syncAttachButtonState();
+    return outcome;
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
+    return 'error';
   }
 }
 
 async function clearAllCitedContext(): Promise<void> {
   try {
     await activeTransport.clearAttachedChat();
-    syncAttachButtonState();
     showToast(t().toastClearedContext, 'info');
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
@@ -1108,37 +1122,34 @@ function buildCopyRefText(payload: Pick<ChatAttachPayload, 'relPath' | 'selectio
   return base;
 }
 
-function attachFileToChat(file: FileReadResult, explicitSel?: { text: string; lineRange?: [number, number] } | null): void {
+function attachFileToChat(
+  file: FileReadResult,
+  explicitSel?: { text: string; lineRange?: [number, number] } | null,
+): Promise<'attached' | 'updated' | 'already_present' | 'unsupported' | 'error'> {
   const sel = explicitSel !== undefined ? explicitSel : state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
-  void runAttachPayload(
-    {
-      absPath: file.absPath,
-      relPath: file.relPath,
-      name: file.name,
-      fileKind: file.fileKind,
-      size: file.size,
-      selection: sel?.text,
-      lineRange: sel?.lineRange,
-    },
-    { allowToggleOff: !sel },
-  );
+  return runAttachPayload({
+    absPath: file.absPath,
+    relPath: file.relPath,
+    name: file.name,
+    fileKind: file.fileKind,
+    size: file.size,
+    selection: sel?.text,
+    lineRange: sel?.lineRange,
+  });
 }
 
 function attachEntryToChat(entry: TreeEntry): void {
   if (state.openFile?.absPath === entry.absPath) {
-    attachFileToChat(state.openFile);
+    void attachFileToChat(state.openFile);
     return;
   }
-  void runAttachPayload(
-    {
-      absPath: entry.absPath,
-      relPath: entry.relPath,
-      name: entry.name,
-      fileKind: isDirEntry(entry) ? 'dir' : 'text',
-      size: entry.size,
-    },
-    { allowToggleOff: true },
-  );
+  void runAttachPayload({
+    absPath: entry.absPath,
+    relPath: entry.relPath,
+    name: entry.name,
+    fileKind: isDirEntry(entry) ? 'dir' : 'text',
+    size: entry.size,
+  });
 }
 
 function copyFileAtRef(file: FileReadResult): void {
@@ -1149,6 +1160,185 @@ function copyFileAtRef(file: FileReadResult): void {
     lineRange: sel?.lineRange,
   });
   void copyText(text);
+}
+
+// ---------------------------------------------------------------------------
+// Floating selection cite chip (positioned at top-right of selected code)
+// ---------------------------------------------------------------------------
+
+let elSelFloat: HTMLButtonElement | null = null;
+let selFloatHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+function hideSelectionFloat(): void {
+  if (selFloatHideTimer) {
+    clearTimeout(selFloatHideTimer);
+    selFloatHideTimer = null;
+  }
+  if (elSelFloat) {
+    elSelFloat.remove();
+    elSelFloat = null;
+  }
+}
+
+function measureTextareaSelectionTopRight(
+  ta: HTMLTextAreaElement,
+): { top: number; right: number; bounds: DOMRect } | null {
+  const start = Math.min(ta.selectionStart, ta.selectionEnd);
+  const end = Math.max(ta.selectionStart, ta.selectionEnd);
+  if (start === end) return null;
+
+  const taRect = ta.getBoundingClientRect();
+  if (taRect.width <= 0 || taRect.height <= 0) return null;
+
+  const cs = window.getComputedStyle(ta);
+  const mirror = document.createElement('div');
+  const s = mirror.style;
+  s.position = 'fixed';
+  s.top = '0';
+  s.left = '-99999px';
+  s.visibility = 'hidden';
+  s.pointerEvents = 'none';
+  s.boxSizing = 'border-box';
+  // Match inner client width (excluding scrollbar) so word-wrap aligns with textarea.
+  s.width = `${ta.clientWidth}px`;
+  s.paddingTop = cs.paddingTop;
+  s.paddingRight = cs.paddingRight;
+  s.paddingBottom = cs.paddingBottom;
+  s.paddingLeft = cs.paddingLeft;
+  s.fontFamily = cs.fontFamily;
+  s.fontSize = cs.fontSize;
+  s.fontWeight = cs.fontWeight;
+  s.fontStyle = cs.fontStyle;
+  s.lineHeight = cs.lineHeight;
+  s.fontVariantLigatures = cs.fontVariantLigatures;
+  s.letterSpacing = cs.letterSpacing;
+  s.wordSpacing = cs.wordSpacing;
+  s.tabSize = cs.tabSize;
+  s.whiteSpace = cs.whiteSpace;
+  s.wordBreak = cs.wordBreak;
+  s.overflowWrap = cs.overflowWrap;
+  s.direction = cs.direction;
+
+  mirror.appendChild(document.createTextNode(ta.value.slice(0, start)));
+  const span = document.createElement('span');
+  span.textContent = ta.value.slice(start, end);
+  mirror.appendChild(span);
+  mirror.appendChild(document.createTextNode('\u200b'));
+
+  document.body.appendChild(mirror);
+  try {
+    const mirrorRect = mirror.getBoundingClientRect();
+    const rawRects = Array.from(span.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+    const usable = rawRects.length > 0 ? rawRects : [span.getBoundingClientRect()];
+    const visible = usable
+      .map((r) => ({
+        top: taRect.top + (r.top - mirrorRect.top) - ta.scrollTop,
+        bottom: taRect.top + (r.bottom - mirrorRect.top) - ta.scrollTop,
+        right: taRect.left + (r.right - mirrorRect.left) - ta.scrollLeft,
+      }))
+      .filter((r) => r.bottom > taRect.top && r.top < taRect.bottom);
+    if (visible.length === 0) return null;
+    const top = Math.max(taRect.top, Math.min(...visible.map((r) => r.top)));
+    const right = Math.max(...visible.map((r) => r.right));
+    return { top, right, bounds: taRect };
+  } finally {
+    mirror.remove();
+  }
+}
+
+function measureCodeViewSelectionTopRight(): { top: number; right: number; bounds: DOMRect } | null {
+  const codeView = elViewerPane.querySelector<HTMLElement>('.code-view');
+  if (!codeView) return null;
+  const selObj = window.getSelection();
+  if (!selObj || selObj.rangeCount === 0 || selObj.isCollapsed) return null;
+  const range = selObj.getRangeAt(0);
+  if (!codeView.contains(range.commonAncestorContainer)) return null;
+  const viewRect = codeView.getBoundingClientRect();
+  const rects = Array.from(range.getClientRects()).filter(
+    (r) => r.width > 0 && r.height > 0 && r.bottom > viewRect.top && r.top < viewRect.bottom,
+  );
+  if (rects.length === 0) return null;
+  const top = Math.max(viewRect.top, Math.min(...rects.map((r) => r.top)));
+  const right = Math.max(...rects.map((r) => r.right));
+  return { top, right, bounds: viewRect };
+}
+
+function updateSelectionFloat(): void {
+  const file = state.openFile;
+  if (!file || state.contextMenu || state.modal) {
+    hideSelectionFloat();
+    return;
+  }
+  const sel = getActiveViewerSelection();
+  if (!sel) {
+    hideSelectionFloat();
+    return;
+  }
+
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  const anchor =
+    ta && ta.selectionStart !== ta.selectionEnd
+      ? measureTextareaSelectionTopRight(ta)
+      : measureCodeViewSelectionTopRight();
+  if (!anchor) {
+    hideSelectionFloat();
+    return;
+  }
+
+  hideSelectionFloat();
+  const btn = document.createElement('button');
+  btn.id = 'sel-float-btn';
+  btn.type = 'button';
+  btn.className = 'sel-float-btn';
+  btn.title = t().citeSelectionToChat(sel.lineRange);
+  btn.innerHTML = `${ICONS.chatAttach}<span>${escapeHtml(t().floatCiteLabel(sel.lineRange))}</span>`;
+  btn.style.visibility = 'hidden';
+  elShell.appendChild(btn);
+  elSelFloat = btn;
+
+  const chipRect = btn.getBoundingClientRect();
+  const pad = 8;
+  const rightMargin = 14;
+  const minLeft = anchor.bounds.left + pad;
+  const maxLeft = Math.max(minLeft, anchor.bounds.right - chipRect.width - rightMargin);
+
+  let chipTop = anchor.top - chipRect.height - 6;
+  let chipLeft: number;
+  if (chipTop >= anchor.bounds.top + 2) {
+    chipLeft = Math.max(minLeft, Math.min(anchor.right - chipRect.width, maxLeft));
+  } else {
+    chipTop = anchor.bounds.top + 4;
+    const rightOutside = anchor.right + 8;
+    chipLeft = rightOutside <= maxLeft ? rightOutside : maxLeft;
+  }
+  chipTop = Math.max(anchor.bounds.top + 2, Math.min(chipTop, anchor.bounds.bottom - chipRect.height - 4));
+
+  btn.style.left = `${Math.round(chipLeft)}px`;
+  btn.style.top = `${Math.round(chipTop)}px`;
+  btn.style.visibility = '';
+
+  btn.addEventListener('mousedown', (ev) => {
+    // Keep editor selection intact until click completes.
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const capturedFile = file;
+    const capturedSel = sel;
+    void attachFileToChat(capturedFile, capturedSel).then((outcome) => {
+      if (elSelFloat !== btn) return;
+      if (outcome === 'attached' || outcome === 'updated') {
+        btn.classList.add('cited');
+        btn.innerHTML = `${ICONS.check}<span>${escapeHtml(t().floatCiteLabel(capturedSel.lineRange))}</span>`;
+        selFloatHideTimer = setTimeout(() => hideSelectionFloat(), 380);
+      } else {
+        hideSelectionFloat();
+      }
+    });
+  });
 }
 
 function downloadEntryDirect(
@@ -1725,6 +1915,7 @@ function renderTabsBar(): string {
 let lastRenderedViewerKey = '';
 
 function renderViewerPane(): void {
+  hideSelectionFloat();
   const msg = t();
   const file = state.openFile;
   const tabsHtml = renderTabsBar();
@@ -1836,10 +2027,9 @@ function renderViewerPane(): void {
     modeButtons.push(`<div class="mode-seg">${segItems.join('')}</div>`);
   }
 
-  const isAttached = activeTransport.getAttachedPaths().has(file.absPath);
   const toolButtons = `
     ${modeButtons.length > 0 ? '<span class="toolbar-sep"></span>' : ''}
-    <button class="icon-btn${isAttached ? ' attached' : ''}" data-vact="attach-chat" title="${escapeHtml(isAttached ? msg.detachFromChat : msg.attachToChat)}">${ICONS.chatAttach}</button>
+    <button class="icon-btn" data-vact="attach-chat" title="${escapeHtml(msg.attachToChat)}">${ICONS.chatAttach}</button>
     <button class="icon-btn" data-vact="copy-ref" title="${escapeHtml(msg.copyAtPath)}">${ICONS.atSign}</button>
     <button class="icon-btn" data-vact="download" title="${escapeHtml(msg.downloadLocal)}">${ICONS.download}</button>
     ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" title="${escapeHtml(msg.openNativeTab)}">${ICONS.external}</button>` : ''}
@@ -1986,9 +2176,12 @@ function renderViewerPane(): void {
         }
       }
     }
-  } else if (savedCodeScrollTop !== null) {
+  } else {
     const codeEl = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body, .csv-preview-wrap');
-    if (codeEl) codeEl.scrollTop = savedCodeScrollTop;
+    if (codeEl) {
+      if (savedCodeScrollTop !== null) codeEl.scrollTop = savedCodeScrollTop;
+      codeEl.addEventListener('scroll', hideSelectionFloat, { passive: true });
+    }
   }
 }
 
@@ -2033,9 +2226,21 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     }
   };
 
-  ta.addEventListener('scroll', syncScroll);
+  ta.addEventListener('scroll', () => {
+    syncScroll();
+    hideSelectionFloat();
+  });
+
+  ta.addEventListener('mousedown', () => {
+    hideSelectionFloat();
+  });
+
+  ta.addEventListener('blur', () => {
+    hideSelectionFloat();
+  });
 
   ta.addEventListener('input', () => {
+    hideSelectionFloat();
     const prevDirty = state.dirty;
     state.editDraft = ta.value;
     state.highlightLine = undefined;
@@ -2074,7 +2279,14 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     }
   });
 
-  ta.addEventListener('keyup', syncCursor);
+  ta.addEventListener('keyup', () => {
+    syncCursor();
+    if (ta.selectionStart !== ta.selectionEnd) {
+      requestAnimationFrame(() => updateSelectionFloat());
+    } else {
+      hideSelectionFloat();
+    }
+  });
   ta.addEventListener('click', syncCursor);
 
   ta.addEventListener('keydown', (ev) => {
@@ -2271,7 +2483,6 @@ function renderOverlay(): void {
     } else if (state.contextMenu.kind === 'tab') {
       const targetTab = state.openTabs.find((x) => x.absPath === (state.contextMenu as { absPath: string }).absPath);
       if (targetTab) {
-        const isTabAttached = activeTransport.getAttachedPaths().has(targetTab.absPath);
         parts.push(`
           <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
             <button class="ctx-item" data-tab-ctx="close"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.closeTab)}</span></button>
@@ -2279,7 +2490,7 @@ function renderOverlay(): void {
             <button class="ctx-item" data-tab-ctx="close-right"><span class="ctx-left">${escapeHtml(msg.closeTabsRight)}</span></button>
             <button class="ctx-item" data-tab-ctx="close-all"><span class="ctx-left">${escapeHtml(msg.closeAllTabs)}</span></button>
             <div class="ctx-sep"></div>
-            <button class="ctx-item${isTabAttached ? ' active' : ''}" data-tab-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isTabAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+            <button class="ctx-item" data-tab-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
             ${citedCount > 0 ? `<button class="ctx-item danger" data-tab-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
             <button class="ctx-item" data-tab-ctx="copy-rel"><span class="ctx-left">${ICONS.atSign} ${escapeHtml(msg.copyRelPath)}</span></button>
             <button class="ctx-item" data-tab-ctx="copy-abs"><span class="ctx-left">${ICONS.copy} ${escapeHtml(msg.copyPath)}</span></button>
@@ -2289,19 +2500,18 @@ function renderOverlay(): void {
     } else {
       const { entry } = state.contextMenu;
       const isFolder = isDirEntry(entry);
-      const isEntryAttached = activeTransport.getAttachedPaths().has(entry.absPath);
       parts.push(`
         <div class="ctx-menu" id="ctx-menu" style="left:${left}px;top:${top}px">
           ${
             !isFolder
               ? `${state.canOpenNative ? `<button class="ctx-item" data-ctx="native"><span class="ctx-left">${ICONS.external} ${escapeHtml(msg.openNativeTab)}</span></button>` : ''}
-                 <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 <button class="ctx-item" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
                  ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
                  <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadLocal)}</span></button>
                  <div class="ctx-sep"></div>`
               : `<button class="ctx-item" data-ctx="new-file"><span class="ctx-left">${ICONS.newFile} ${escapeHtml(msg.newFile)}</span></button>
                  <button class="ctx-item" data-ctx="new-folder"><span class="ctx-left">${ICONS.newFolder} ${escapeHtml(msg.newFolder)}</span></button>
-                 <button class="ctx-item${isEntryAttached ? ' active' : ''}" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(isEntryAttached ? msg.detachFromChat : msg.attachToChat)}</span></button>
+                 <button class="ctx-item" data-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
                  ${citedCount > 0 ? `<button class="ctx-item danger" data-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
                  <button class="ctx-item" data-ctx="download"><span class="ctx-left">${ICONS.download} ${escapeHtml(msg.downloadZip)}</span></button>
                  <div class="ctx-sep"></div>`
@@ -2728,10 +2938,21 @@ function mountShell(): void {
   );
 
   // Preserve text selection inside the editor when clicking context attach or copy @path.
+  let pointerDownInCode = false;
   elViewerPane.addEventListener('mousedown', (ev) => {
     const target = ev.target as HTMLElement;
     if (target.closest('[data-vact="attach-chat"], [data-vact="copy-ref"]')) {
       ev.preventDefault();
+      pointerDownInCode = false;
+      return;
+    }
+    const taTarget = target.closest<HTMLTextAreaElement>('#editor-textarea');
+    pointerDownInCode = Boolean(
+      (taTarget && ev.clientX < taTarget.getBoundingClientRect().left + taTarget.clientWidth) ||
+        target.closest('.code-view'),
+    );
+    if (target.closest('.code-view')) {
+      hideSelectionFloat();
     }
   });
 
@@ -2746,6 +2967,7 @@ function mountShell(): void {
 
   // Right-click on a tab or on selected code in the editor opens the context menu.
   elViewerPane.addEventListener('contextmenu', (ev) => {
+    hideSelectionFloat();
     const target = ev.target as HTMLElement;
     const tabEl = target.closest<HTMLElement>('.editor-tab[data-tab-abs]');
     if (tabEl?.dataset.tabAbs) {
@@ -3103,9 +3325,12 @@ function mountShell(): void {
     }
   });
 
-  // Dismiss popover / context menu when clicking outside
+  // Dismiss popover / context menu / floating cite chip when clicking outside
   document.addEventListener('mousedown', (ev) => {
     const target = ev.target as HTMLElement;
+    if (elSelFloat && !target.closest('#sel-float-btn')) {
+      hideSelectionFloat();
+    }
     if (state.contextMenu && !target.closest('#ctx-menu')) {
       state.contextMenu = null;
       renderOverlay();
@@ -3117,10 +3342,23 @@ function mountShell(): void {
     }
   });
 
+  // Show floating cite chip at top-right of selected code after drag or double/triple click.
+  window.addEventListener('mouseup', (ev) => {
+    const wasCodeDrag = pointerDownInCode;
+    pointerDownInCode = false;
+    if (ev.button !== 0 || !wasCodeDrag) return;
+    if (!state.openFile || state.contextMenu || state.modal) return;
+    requestAnimationFrame(() => updateSelectionFloat());
+  });
+
+  window.addEventListener('resize', hideSelectionFloat);
+  window.addEventListener('blur', hideSelectionFloat);
+
   // Global keyboard shortcuts
   window.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') {
       ev.preventDefault();
+      hideSelectionFloat();
       state.paneTab = 'search';
       state.showViewerInCompact = false;
       syncCompactClass();
@@ -3129,7 +3367,8 @@ function mountShell(): void {
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's' && state.openFile) {
       ev.preventDefault();
       if (state.dirty) void saveCurrentFile();
-    } else if (ev.key === 'Escape' && (state.modal || state.contextMenu || state.settingsOpen)) {
+    } else if (ev.key === 'Escape' && (state.modal || state.contextMenu || state.settingsOpen || elSelFloat)) {
+      hideSelectionFloat();
       state.modal = null;
       state.contextMenu = null;
       state.settingsOpen = false;
@@ -3147,7 +3386,7 @@ function mountShell(): void {
 }
 
 // ---------------------------------------------------------------------------
-// App bootstrap with pluggable transport (Sidecar HTTP or MCP App)
+// App bootstrap over MCP App transport
 // ---------------------------------------------------------------------------
 
 export async function startFileTreeApp(transport: FileTreeTransport): Promise<void> {
@@ -3182,7 +3421,6 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
       renderViewerPane();
     },
     onAttachedChange: () => {
-      syncAttachButtonState();
       if (state.contextMenu) renderOverlay();
     },
   });

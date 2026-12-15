@@ -78,11 +78,12 @@ export interface Messages {
   downloadLocal: string;
   downloadZip: string;
   attachToChat: string;
-  detachFromChat: string;
   citeSelectionToChat: (range?: [number, number]) => string;
+  floatCiteLabel: (range?: [number, number]) => string;
   citeFileToChat: string;
   copySelectionText: string;
   clearCitedContext: (count: number) => string;
+  toastAlreadyCited: (name: string) => string;
   toastClearedContext: string;
   toastDownloadOpenLink: (name: string, port: number) => string;
   toastDownloadSandboxBlocked: (absPath: string) => string;
@@ -133,7 +134,6 @@ export interface Messages {
   toastCopied: string;
   toastAttached: (name: string) => string;
   toastAttachedUpdated: (name: string) => string;
-  toastDetached: (name: string) => string;
   toastAttachUnsupported: string;
   toastDownloaded: (name: string) => string;
   toastNativeUnsupported: string;
@@ -223,11 +223,12 @@ const ZH: Messages = {
   downloadLocal: '下载到本机',
   downloadZip: '打包下载 (.zip)',
   attachToChat: '引用到对话上下文',
-  detachFromChat: '已引用（点击移除或追加选中行）',
   citeSelectionToChat: (range) => (range ? `引用选中代码到对话 (L${range[0]}–L${range[1]})` : '引用选中代码到对话'),
+  floatCiteLabel: (range) => (range ? (range[0] === range[1] ? `引用 L${range[0]}` : `引用 L${range[0]}–${range[1]}`) : '引用'),
   citeFileToChat: '引用当前文件到对话',
   copySelectionText: '复制选中内容',
   clearCitedContext: (count) => `清空已引用上下文 (${count})`,
+  toastAlreadyCited: (name) => `${name} 已在本次对话引用中`,
   toastClearedContext: '已清空对话引用上下文',
   toastDownloadOpenLink: (name, port) =>
     `已在本机浏览器打开 ${name} 的保存窗口（远程 SSH 需一次配置 LocalForward ${port} 127.0.0.1:${port}）`,
@@ -283,7 +284,6 @@ const ZH: Messages = {
   toastCopied: '已复制到剪贴板',
   toastAttached: (name) => `已引用 ${name} 到对话输入框`,
   toastAttachedUpdated: (name) => `已更新对话输入框中的 ${name}`,
-  toastDetached: (name) => `已从对话输入框移出 ${name}`,
   toastAttachUnsupported: '当前为全局视图未绑定对话，已复制 @路径（Ctrl/⌘+V 粘贴）',
   toastDownloaded: (name) => `已开始下载 ${name}`,
   toastNativeUnsupported: '当前视图不支持原生标签页打开',
@@ -373,11 +373,12 @@ const EN: Messages = {
   downloadLocal: 'Download to local',
   downloadZip: 'Download .zip',
   attachToChat: 'Cite in chat context',
-  detachFromChat: 'Cited (click to toggle or cite selection)',
   citeSelectionToChat: (range) => (range ? `Cite selected lines in chat (L${range[0]}–L${range[1]})` : 'Cite selection in chat'),
+  floatCiteLabel: (range) => (range ? (range[0] === range[1] ? `Cite L${range[0]}` : `Cite L${range[0]}–${range[1]}`) : 'Cite'),
   citeFileToChat: 'Cite current file in chat',
   copySelectionText: 'Copy selection',
   clearCitedContext: (count) => `Clear cited context (${count})`,
+  toastAlreadyCited: (name) => `${name} is already cited in this turn`,
   toastClearedContext: 'Cleared cited chat context',
   toastDownloadOpenLink: (name, port) =>
     `Opened ${name} save picker in your browser (Remote SSH: add LocalForward ${port} 127.0.0.1:${port})`,
@@ -433,7 +434,6 @@ const EN: Messages = {
   toastCopied: 'Copied to clipboard',
   toastAttached: (name) => `Cited ${name} in chat composer`,
   toastAttachedUpdated: (name) => `Updated ${name} in chat composer`,
-  toastDetached: (name) => `Removed ${name} from chat composer`,
   toastAttachUnsupported: 'Global view has no bound chat — copied @path to clipboard',
   toastDownloaded: (name) => `Downloading ${name}`,
   toastNativeUnsupported: 'Native tab open unavailable on this surface',

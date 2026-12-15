@@ -73,10 +73,29 @@ export function createMcpTransport(): FileTreeTransport {
   let hostDownloadUnsupported = false;
   let receivedBootstrap = false;
 
-  // Ordered map keyed by `${absPath}${rangeTag}` so users can sequentially cite
-  // multiple files and multiple line ranges as distinct pills in the chat composer.
+  // Ordered map keyed by `${absPath}${rangeTag}` for the active turn's sequential citations.
+  // Automatically starts a fresh batch after the user spends time away in the chat composer
+  // so old turns' files never reappear permanently.
   const attachedItems = new Map<string, { absPath: string; sig: string; label: string; body: string }>();
   let attachedChangeCb: (() => void) | null = null;
+  let lastBlurAt = 0;
+  let staleBatch = false;
+  let blurredSinceLastCite = false;
+  const TURN_RESET_BLUR_MS = 3500;
+
+  window.addEventListener('blur', () => {
+    if (attachedItems.size > 0) {
+      lastBlurAt = Date.now();
+      blurredSinceLastCite = true;
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (lastBlurAt > 0 && Date.now() - lastBlurAt >= TURN_RESET_BLUR_MS) {
+      staleBatch = true;
+      attachedChangeCb?.();
+    }
+    lastBlurAt = 0;
+  });
 
   async function callTool<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T> {
     const toolName = ACTION_TO_TOOL[action] ?? `app_${action}`;
@@ -139,21 +158,15 @@ export function createMcpTransport(): FileTreeTransport {
       return canUpdateContext || canSendMessage;
     },
 
-    getAttachedPaths(): ReadonlySet<string> {
-      const out = new Set<string>();
-      for (const item of attachedItems.values()) {
-        out.add(item.absPath);
-      }
-      return out;
-    },
-
     getAttachedCount(): number {
-      return attachedItems.size;
+      return staleBatch ? 0 : attachedItems.size;
     },
 
     async clearAttachedChat(): Promise<void> {
       if (attachedItems.size === 0) return;
       attachedItems.clear();
+      staleBatch = false;
+      blurredSinceLastCite = false;
       if (canUpdateContext) {
         await syncModelContext();
       }
@@ -177,11 +190,19 @@ export function createMcpTransport(): FileTreeTransport {
       }
     },
 
-    async toggleAttachToChat(
+    async citeToChat(
       payload: ChatAttachPayload,
-      opts: { allowToggleOff?: boolean } = {},
-    ): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {
+    ): Promise<'attached' | 'updated' | 'already_present' | 'unsupported'> {
       if (!canUpdateContext) return 'unsupported';
+
+      // Start a clean batch if the user returned after spending time in the chat composer
+      // (without clearing the composer unsolicited until they actively cite something new).
+      if (staleBatch) {
+        attachedItems.clear();
+        staleBatch = false;
+        blurredSinceLastCite = false;
+      }
+
       const hasSel = Boolean(payload.selection && payload.selection.trim());
       const rangeTag = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
       const key = `${payload.absPath}${rangeTag}`;
@@ -197,23 +218,26 @@ export function createMcpTransport(): FileTreeTransport {
       if (existing) {
         if (existing.sig !== sig) {
           attachedItems.set(key, { absPath: payload.absPath, sig, label, body });
+          blurredSinceLastCite = false;
           await syncModelContext();
           attachedChangeCb?.();
           return 'updated';
         }
-        if (opts.allowToggleOff !== false && !hasSel) {
-          attachedItems.delete(key);
+        // If the user briefly left FileTree (e.g., dismissed this pill or quickly sent a message)
+        // and explicitly clicks cite on the same target again, re-sync idempotently so it reappears
+        // when missing without duplicating if still present.
+        if (blurredSinceLastCite) {
+          blurredSinceLastCite = false;
           await syncModelContext();
           attachedChangeCb?.();
-          return 'detached';
+          return 'attached';
         }
-        // Re-sync explicitly so the pill is guaranteed present in the composer.
-        await syncModelContext();
-        attachedChangeCb?.();
-        return 'updated';
+        // Already present in the active batch: skip duplicate addition without removing it.
+        return 'already_present';
       }
 
       attachedItems.set(key, { absPath: payload.absPath, sig, label, body });
+      blurredSinceLastCite = false;
       await syncModelContext();
       attachedChangeCb?.();
       return 'attached';
