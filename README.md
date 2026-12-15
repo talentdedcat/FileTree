@@ -35,21 +35,24 @@ search, and full file management.
     soft blur that sharpens on hover), **Hide Ignored**, or **Normal**.
   - Opening any ignored file displays the exact matching rule
     (`source:line:pattern`).
-- **VS Code-style icons, folder styles &amp; full-surface themes**:
+- **VS Code-style icons, 8 folder icon themes &amp; full-surface palettes**:
   - Crisp inline SVG file icons (Python, TypeScript/JavaScript, React, Rust,
     Go, C/C++, Java, Kotlin, Verilog/SystemVerilog/HDL, Shell, Git, Docker,
-    SQL, Markdown, JSON, YAML, Images, Lockfiles, PDF) and **3 switchable
-    folder styles**: **Material Badges** (layered folders with 12 semantic
-    micro-emblems for `src`, `tests`, `docs`, `ui`, `server`, `scripts`,
-    `assets`, `config`, `.git`, `node_modules`, `dist`, `__pycache__`/`.venv`),
-    **Line Outline** (Symbols/Catppuccin style), and **Clean Soft**.
+    SQL, Markdown, JSON, YAML, Images, Lockfiles, PDF) and **8 switchable
+    VS Code-inspired folder icon styles** with live preview cards:
+    **Material Badges** (layered folders with 15 semantic micro-emblems for
+    `src`, `tests`, `docs`, `ui`, `server`, `scripts`, `assets`, `config`,
+    `.git`, `node_modules`, `dist`, `runs`, `data`, `utils`,
+    `__pycache__`/`.venv`), **Catppuccin Soft**, **Symbols Flat**,
+    **Bearded Sharp**, **macOS Depth** (with centered embossed glyphs),
+    **VSCode Classic**, **Line Outline**, and **Clean Soft**.
   - **10 full-surface VS Code Light &amp; Dark themes** (`One Pro`,
     `Catppuccin`, `Tokyo Night`, `VS Code+`, `GitHub`, `Nord`, `Rosé Pine`,
     `Dracula`, `Gruvbox`, `Solarized`) coordinating sidebar, editor canvas,
-    gutter, borders, selection accent, and syntax tokens, paired with **5
+    gutter, borders, selection accent, and syntax tokens, paired with **6
     folder palettes** (`Material`, `Catppuccin`, `Tokyo Vivid`, `Nord Frost`,
-    `Minimal Slate`) and zero-flicker live swatch switching automatically
-    synced to Antigravity's Light &amp; Dark host mode.
+    `Amber Gold`, `Minimal Slate`) and zero-flicker live swatch switching
+    automatically synced to Antigravity's Light &amp; Dark host mode.
 - **35+ languages, VS Code tabs &amp; always-live editing**:
   - **VS Code-style editor tabs**: every opened file stays open in a
     scrollable top tab bar with file icons, disambiguated duplicate names,
@@ -74,11 +77,12 @@ search, and full file management.
     to path, duplicate, copy `@relPath` or absolute path, safe delete
     (recursive confirmation showing child count), and `Ctrl/Cmd+P` fuzzy
     filename (`git ls-files`) + text content (`git grep -z`) search.
-  - **Zero-config local download**: automatically uses the MCP Apps standard
-    `ui/download-file` host dialog whenever supported by the host; on current
-    Antigravity Desktop (including Remote SSH) where `ui/download-file` is not
-    yet exposed, file downloads seamlessly open the file in Antigravity's native
-    tab via `toggle-aux-pane` with zero SSH configuration.
+  - **Zero-config local download (Remote SSH friendly)**: clicking the download
+    icon (`↓`) on any file opens it directly in Antigravity's native file tab
+    via `toggle-aux-pane`, where clicking Antigravity's native download button
+    saves directly to your local machine over SSH with zero configuration.
+    Standard MCP Apps `ui/download-file` (`app.downloadFile`) is wired as
+    priority #1 for automatic 1-click upgrade once supported by the host.
   - **One-shot sequential chat context pills &amp; floating selection chip**:
     clicking the citation button on files/folders, right-clicking selected code,
     or clicking the floating **`Cite Lstart–end`** chip at the top-right corner
@@ -120,8 +124,9 @@ agy plugin install ./FileTree
    immediately, or click any parent folder segment in the file breadcrumb to
    jump directly to that directory in the tree.
 4. Click the sliders icon in the top-right corner to switch **10 code themes**,
-   **5 folder palettes**, **Git-ignore mode / italics / soft blur / opacity**,
-   sorting, dotfiles visibility, and **中文 / EN** language.
+   **8 VS Code folder icon styles**, **6 folder palettes**, **Git-ignore mode /
+   italics / soft blur / opacity**, sorting, dotfiles visibility, and
+   **中文 / EN** language.
 
 ### Keyboard shortcuts
 
@@ -161,6 +166,18 @@ npm test
 # Validate plugin manifest and components
 agy plugin validate --strict .
 ```
+
+## Roadmap / TODO
+
+- [ ] **One-click in-pane local file &amp; `.zip` folder download (without switching to the native tab)**:
+  Currently Antigravity Desktop's MCP App sandbox omits `allow-downloads` and
+  has not yet implemented the MCP Apps standard `ui/download-file`
+  (`app.downloadFile`) capability, so FileTree uses the shortest zero-config
+  path available across local &amp; Remote SSH (`↓` → open in Antigravity native
+  tab → click native Download). `app.downloadFile()` is already wired as
+  priority #1 in FileTree and will automatically switch to 1-click in-pane
+  Save-As (including `.zip` folder downloads) once Antigravity Desktop adds host
+  support for `ui/download-file`.
 
 ## Uninstall
 

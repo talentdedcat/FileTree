@@ -582,7 +582,7 @@
   --tok-op: #3e8fb0;
 }
 
-/* Curated VS Code Extension Folder Palettes (5 switchable palettes) */
+/* Curated VS Code Extension Folder Palettes (6 switchable palettes) */
 /* 1. Material Icon Theme (default — cohesive balanced tones) */
 :root {
   --fd-default: #78909c;
@@ -599,6 +599,8 @@
   --fd-git: #ef5350;
   --fd-cfg: #7986cb;
   --fd-run: #29b6f6;
+  --fd-data: #009688;
+  --fd-util: #ab47bc;
 }
 :root[data-theme="dark"] {
   --fd-default: #8fa3b3;
@@ -615,6 +617,8 @@
   --fd-git: #e57373;
   --fd-cfg: #9fa8da;
   --fd-run: #4fc3f7;
+  --fd-data: #26a69a;
+  --fd-util: #ba68c8;
 }
 /* 2. Tokyo Vivid */
 :root[data-folder-theme="vibrant"] {
@@ -632,6 +636,8 @@
   --fd-git: #f43f5e;
   --fd-cfg: #a855f7;
   --fd-run: #6366f1;
+  --fd-data: #06b6d4;
+  --fd-util: #d946ef;
 }
 /* 3. Catppuccin Pastel */
 :root[data-folder-theme="pastel"] {
@@ -649,6 +655,8 @@
   --fd-git: #f38ba8;
   --fd-cfg: #b4befe;
   --fd-run: #cba6f7;
+  --fd-data: #94e2d5;
+  --fd-util: #f2cdcd;
 }
 /* 4. Nord Frost */
 :root[data-folder-theme="nordic"] {
@@ -666,8 +674,29 @@
   --fd-git: #bf616a;
   --fd-cfg: #b48ead;
   --fd-run: #5e81ac;
+  --fd-data: #8fbcbb;
+  --fd-util: #d8dee9;
 }
-/* 5. Symbols / Minimal Slate */
+/* 5. Amber Classic (Warm macOS / IntelliJ Golden Harmony) */
+:root[data-folder-theme="amber"] {
+  --fd-default: #e5a93c;
+  --fd-src: #d99726;
+  --fd-test: #4ea898;
+  --fd-doc: #5294e2;
+  --fd-script: #e07a38;
+  --fd-asset: #d66a8f;
+  --fd-ui: #9c7ae0;
+  --fd-server: #5b89d6;
+  --fd-build: #cc7a4e;
+  --fd-pkg: #88a852;
+  --fd-py: #4e90c4;
+  --fd-git: #d95b5b;
+  --fd-cfg: #b58c4c;
+  --fd-run: #4ca3d9;
+  --fd-data: #3d998d;
+  --fd-util: #c98a3b;
+}
+/* 6. Symbols / Minimal Slate */
 :root[data-folder-theme="mono"] {
   --fd-default: #7b8ba1;
   --fd-src: #6e829c;
@@ -683,6 +712,8 @@
   --fd-git: #8493a8;
   --fd-cfg: #7b8ba1;
   --fd-run: #7b8ba1;
+  --fd-data: #7b8ba1;
+  --fd-util: #8493a8;
 }
 
 * {
@@ -766,6 +797,8 @@ button, input, select, textarea {
 .fd-git { color: var(--fd-git); }
 .fd-cfg { color: var(--fd-cfg); }
 .fd-run { color: var(--fd-run); }
+.fd-data { color: var(--fd-data); }
+.fd-util { color: var(--fd-util); }
 .folder-mini-emblem {
   position: absolute;
   right: -2.5px;
@@ -782,6 +815,18 @@ button, input, select, textarea {
   background: var(--bg-2);
   border-radius: 50%;
   box-shadow: 0 0 0 0.75px var(--bg-2);
+}
+.folder-macos-glyph {
+  position: absolute;
+  left: 50%;
+  top: 59%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(15, 23, 42, 0.56);
+  pointer-events: none;
+  filter: drop-shadow(0 0.5px 0 rgba(255, 255, 255, 0.34));
 }
 
 /* Main Shell */
@@ -2289,6 +2334,40 @@ kbd {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
+}
+.folder-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.folder-style-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--bd-2);
+  background: var(--bg-2);
+  color: var(--txt-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.folder-style-chip:hover {
+  border-color: var(--bd-1);
+  color: var(--txt-1);
+}
+.folder-style-chip.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-1));
+  color: var(--txt-1);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.folder-style-chip .folder-svg-wrap {
+  flex-shrink: 0;
 }
 .theme-chip {
   display: flex;

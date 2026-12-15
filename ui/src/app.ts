@@ -17,7 +17,7 @@ import {
   renderMarkdownPreview,
 } from './highlight.js';
 import { getMessages, type Messages } from './i18n.js';
-import { fileIconHtml, ICONS } from './icons.js';
+import { fileIconHtml, getFolderBaseSvg, ICONS, renderFolderPreviewSvg } from './icons.js';
 import { pathToFileUri, type ChatAttachPayload, type FileTreeTransport } from './transport.js';
 import type {
   ChangedFileItem,
@@ -1565,9 +1565,7 @@ function renderInlineCreateRow(op: Extract<InlineOp, { kind: 'create_file' | 'cr
   const guides = Array.from({ length: op.depth }, () => '<span class="indent-guide"></span>').join('');
   const icon =
     op.kind === 'create_dir'
-      ? state.prefs.folderStyle === 'outline'
-        ? ICONS.folderOutlineClosed
-        : ICONS.folderClosed
+      ? `<span class="folder-svg-wrap fd-default fs-${state.prefs.folderStyle}">${getFolderBaseSvg(false, state.prefs.folderStyle)}</span>`
       : fileIconHtml('file', '', 'file');
   const ph = op.kind === 'create_dir' ? msg.newFolderPlaceholder : msg.newFilePlaceholder;
   return `
@@ -2379,11 +2377,22 @@ function renderOverlay(): void {
     const p = state.prefs;
     const isDarkHost = document.documentElement.dataset.theme === 'dark';
     const opacityPct = Math.round(p.ignoreOpacity * 100);
+    const folderStyles: Array<{ id: FolderStyle; label: string }> = [
+      { id: 'material', label: msg.folderStyleMaterial },
+      { id: 'catppuccin', label: msg.folderStyleCatppuccin },
+      { id: 'symbols', label: msg.folderStyleSymbols },
+      { id: 'bearded', label: msg.folderStyleBearded },
+      { id: 'macos', label: msg.folderStyleMacos },
+      { id: 'vscode', label: msg.folderStyleVscode },
+      { id: 'outline', label: msg.folderStyleOutline },
+      { id: 'minimal', label: msg.folderStyleMinimal },
+    ];
     const folderThemes: Array<{ id: FolderTheme; label: string; dots: [string, string, string] }> = [
       { id: 'semantic', label: msg.folderThemeSemantic, dots: ['#4caf50', '#42a5f5', '#ffa726'] },
       { id: 'pastel', label: msg.folderThemePastel, dots: ['#a6e3a1', '#89b4fa', '#f5c2e7'] },
       { id: 'vibrant', label: msg.folderThemeVibrant, dots: ['#22c55e', '#3b82f6', '#f59e0b'] },
       { id: 'nordic', label: msg.folderThemeNordic, dots: ['#8fbcbb', '#81a1c1', '#ebcb8b'] },
+      { id: 'amber', label: msg.folderThemeAmber, dots: ['#e5a93c', '#5294e2', '#4ea898'] },
       { id: 'mono', label: msg.folderThemeMono, dots: ['#6e829c', '#7b8ba1', '#8b96a6'] },
     ];
     const codeThemeChips = CODE_THEME_CATALOG.map(
@@ -2397,6 +2406,16 @@ function renderOverlay(): void {
         </button>
       `,
     ).join('');
+    const folderStyleChips = folderStyles
+      .map(
+        (fsItem) => `
+        <button class="folder-style-chip${p.folderStyle === fsItem.id ? ' active' : ''}" data-pref-folder-style="${fsItem.id}">
+          ${renderFolderPreviewSvg(fsItem.id)}
+          <span class="theme-chip-name">${escapeHtml(fsItem.label)}</span>
+        </button>
+      `,
+      )
+      .join('');
     const folderThemeChips = folderThemes
       .map(
         (ft) => `
@@ -2414,11 +2433,7 @@ function renderOverlay(): void {
           <div style="font-size:11px;color:var(--txt-2)">${escapeHtml(msg.codeThemeLabel)}</div>
           <div class="theme-grid">${codeThemeChips}</div>
           <div style="font-size:11px;color:var(--txt-2);margin-top:4px">${escapeHtml(msg.folderStyleLabel)}</div>
-          <div class="seg-group">
-            <button class="seg-btn${p.folderStyle === 'material' ? ' active' : ''}" data-pref-folder-style="material">${escapeHtml(msg.folderStyleMaterial)}</button>
-            <button class="seg-btn${p.folderStyle === 'outline' ? ' active' : ''}" data-pref-folder-style="outline">${escapeHtml(msg.folderStyleOutline)}</button>
-            <button class="seg-btn${p.folderStyle === 'minimal' ? ' active' : ''}" data-pref-folder-style="minimal">${escapeHtml(msg.folderStyleMinimal)}</button>
-          </div>
+          <div class="folder-style-grid">${folderStyleChips}</div>
           <div style="font-size:11px;color:var(--txt-2);margin-top:4px">${escapeHtml(msg.folderThemeLabel)}</div>
           <div class="theme-grid">${folderThemeChips}</div>
         </div>

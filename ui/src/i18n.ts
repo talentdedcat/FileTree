@@ -50,6 +50,11 @@ export interface Messages {
   folderThemeLabel: string;
   folderStyleLabel: string;
   folderStyleMaterial: string;
+  folderStyleCatppuccin: string;
+  folderStyleSymbols: string;
+  folderStyleBearded: string;
+  folderStyleMacos: string;
+  folderStyleVscode: string;
   folderStyleOutline: string;
   folderStyleMinimal: string;
   themeSectionTitle: string;
@@ -57,6 +62,7 @@ export interface Messages {
   folderThemeVibrant: string;
   folderThemePastel: string;
   folderThemeNordic: string;
+  folderThemeAmber: string;
   folderThemeMono: string;
   emptyDir: string;
   noMatches: string;
@@ -194,8 +200,13 @@ const ZH: Messages = {
   languageLabel: '界面语言',
   codeThemeLabel: '整体与代码主题（VS Code 风格）',
   folderThemeLabel: '文件夹色盘',
-  folderStyleLabel: '文件夹形态',
+  folderStyleLabel: '文件夹形态（VS Code 图标主题）',
   folderStyleMaterial: 'Material 徽章',
+  folderStyleCatppuccin: 'Catppuccin 柔润',
+  folderStyleSymbols: 'Symbols 极简',
+  folderStyleBearded: 'Bearded 锐角',
+  folderStyleMacos: 'macOS 立体',
+  folderStyleVscode: 'VSCode 经典',
   folderStyleOutline: '极简线条',
   folderStyleMinimal: '纯净双层',
   themeSectionTitle: '外观与主题',
@@ -203,6 +214,7 @@ const ZH: Messages = {
   folderThemeVibrant: 'Tokyo 鲜明',
   folderThemePastel: 'Catppuccin 柔彩',
   folderThemeNordic: 'Nord 冷调',
+  folderThemeAmber: '暖金经典',
   folderThemeMono: '极简石墨',
   emptyDir: '空目录',
   noMatches: '无匹配项',
@@ -343,8 +355,13 @@ const EN: Messages = {
   languageLabel: 'Language',
   codeThemeLabel: 'IDE & Code Theme (VS Code)',
   folderThemeLabel: 'Folder Color Palette',
-  folderStyleLabel: 'Folder Icon Style',
+  folderStyleLabel: 'Folder Icon Style (VS Code)',
   folderStyleMaterial: 'Material Badges',
+  folderStyleCatppuccin: 'Catppuccin Soft',
+  folderStyleSymbols: 'Symbols Flat',
+  folderStyleBearded: 'Bearded Sharp',
+  folderStyleMacos: 'macOS Depth',
+  folderStyleVscode: 'VSCode Classic',
   folderStyleOutline: 'Line Outline',
   folderStyleMinimal: 'Clean Soft',
   themeSectionTitle: 'Appearance & Themes',
@@ -352,6 +369,7 @@ const EN: Messages = {
   folderThemeVibrant: 'Tokyo Vivid',
   folderThemePastel: 'Catppuccin',
   folderThemeNordic: 'Nord Frost',
+  folderThemeAmber: 'Amber Gold',
   folderThemeMono: 'Minimal Slate',
   emptyDir: 'Empty directory',
   noMatches: 'No matches',

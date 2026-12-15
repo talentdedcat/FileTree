@@ -610,8 +610,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
       inputSchema: z.object({
         lang: z.enum(['zh', 'en']).optional(),
         codeTheme: z.enum(['one', 'catppuccin', 'github', 'tokyo', 'dracula', 'nord', 'solarized', 'gruvbox', 'rosepine', 'vscode']).optional(),
-        folderTheme: z.enum(['semantic', 'vibrant', 'pastel', 'nordic', 'mono']).optional(),
-        folderStyle: z.enum(['material', 'outline', 'minimal']).optional(),
+        folderTheme: z.enum(['semantic', 'vibrant', 'pastel', 'nordic', 'amber', 'mono']).optional(),
+        folderStyle: z.enum(['material', 'catppuccin', 'symbols', 'bearded', 'macos', 'vscode', 'outline', 'minimal']).optional(),
         ignoreMode: z.enum(['dim', 'hide', 'normal']).optional(),
         ignoreItalic: z.boolean().optional(),
         ignoreBlur: z.boolean().optional(),

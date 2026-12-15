@@ -1,8 +1,10 @@
 /**
- * Crisp VS Code Material-style inline SVG icons for UI chrome, file types,
- * and semantic folders (including Python, JS/TS, React, Rust, Go, C/C++,
- * Verilog/HDL, Git, Docker, Markdown, JSON, YAML, SQL, Shell, Images, etc.).
+ * Crisp VS Code-inspired inline SVG icons for UI chrome, file types,
+ * and 8 switchable semantic folder styles (Material, Catppuccin, Symbols,
+ * Bearded, macOS, VSCode Classic, Outline, Minimal).
  */
+
+import type { FolderStyle } from './types.js';
 
 function uiSvg(body: string, cls = 'ic', viewBox = '0 0 16 16'): string {
   return `<svg class="${cls}" viewBox="${viewBox}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -17,6 +19,16 @@ export const ICONS = {
   chevronDown: uiSvg('<path d="M3.5 6L8 10.5L12.5 6"/>', 'ic ic-chev'),
   folderClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.15C6.54 2.3 6.91 2.46 7.18 2.75L8.05 3.7H13.1C13.93 3.7 14.6 4.37 14.6 5.2V6.3H1.4V3.8Z" fill="currentColor" fill-opacity="0.72"/><rect x="1.4" y="4.75" width="13.2" height="8.95" rx="1.85" fill="currentColor"/><path d="M2.6 5.45H13.4" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="0.75" stroke-linecap="round"/><path d="M2.8 13.05H13.2" stroke="#000000" stroke-opacity="0.16" stroke-width="0.75" stroke-linecap="round"/></svg>`,
   folderOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.1C6.49 2.3 6.86 2.46 7.13 2.75L7.95 3.7H12.7C13.53 3.7 14.2 4.37 14.2 5.2V6.35H3.35L1.4 12.6V3.8Z" fill="currentColor" fill-opacity="0.62"/><path d="M1.75 13.55C1.55 13.55 1.4 13.36 1.46 13.16L3.1 6.85C3.22 6.4 3.63 6.1 4.1 6.1H14.25C14.78 6.1 15.16 6.62 15.01 7.13L13.38 12.8C13.25 13.24 12.85 13.55 12.38 13.55H1.75Z" fill="currentColor"/><path d="M4.2 6.75H13.85" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="0.75" stroke-linecap="round"/></svg>`,
+  folderCatppuccinClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4.25C1.75 3.17 2.62 2.3 3.7 2.3H6.05C6.53 2.3 6.99 2.51 7.31 2.87L8.18 3.85H12.3C13.38 3.85 14.25 4.72 14.25 5.8V11.55C14.25 12.63 13.38 13.5 12.3 13.5H3.7C2.62 13.5 1.75 12.63 1.75 11.55V4.25Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M2.2 6.05H13.8" stroke="currentColor" stroke-opacity="0.48" stroke-width="1.05"/><path d="M6.1 10.65H9.9" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.2" stroke-linecap="round"/></svg>`,
+  folderCatppuccinOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4.2C1.75 3.15 2.6 2.3 3.65 2.3H6.05C6.5 2.3 6.93 2.5 7.24 2.84L8.05 3.75H12.15C13.2 3.75 14.05 4.6 14.05 5.65V6.35H4.25C3.48 6.35 2.82 6.86 2.62 7.6L1.75 11.1V4.2Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.85 12.85L3.35 7.35C3.52 6.72 4.09 6.28 4.75 6.28H13.55C14.28 6.28 14.79 6.99 14.57 7.68L13.15 12.38C12.96 13.02 12.37 13.45 11.71 13.45H2.45C1.96 13.45 1.72 13.3 1.85 12.85Z" fill="currentColor" fill-opacity="0.34" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>`,
+  folderSymbolsClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.6 4.05C1.6 3.14 2.34 2.4 3.25 2.4H6.02C6.48 2.4 6.92 2.6 7.23 2.94L8.2 4.02H12.75C13.66 4.02 14.4 4.76 14.4 5.67V12.05C14.4 12.96 13.66 13.7 12.75 13.7H3.25C2.34 13.7 1.6 12.96 1.6 12.05V4.05Z" fill="currentColor" fill-opacity="0.35"/><rect x="1.6" y="5.15" width="12.8" height="8.55" rx="2.05" fill="currentColor" fill-opacity="0.88"/><path d="M5.6 9.45H10.4" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.15" stroke-linecap="round"/></svg>`,
+  folderSymbolsOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.6 4.05C1.6 3.14 2.34 2.4 3.25 2.4H6.02C6.48 2.4 6.92 2.6 7.23 2.94L8.2 4.02H12.75C13.66 4.02 14.4 4.76 14.4 5.67V7.4H1.6V4.05Z" fill="currentColor" fill-opacity="0.42"/><rect x="3.2" y="4.75" width="9.6" height="3.8" rx="1" fill="#FFFFFF" fill-opacity="0.72"/><path d="M1.6 7.25C1.6 6.53 2.18 5.95 2.9 5.95H13.1C13.82 5.95 14.4 6.53 14.4 7.25V12.05C14.4 12.96 13.66 13.7 12.75 13.7H3.25C2.34 13.7 1.6 12.96 1.6 12.05V7.25Z" fill="currentColor" fill-opacity="0.92"/></svg>`,
+  folderBeardedClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.1C1.5 2.55 1.95 2.1 2.5 2.1H6.15L7.65 3.7H13.5C14.05 3.7 14.5 4.15 14.5 4.7V6.05H1.5V3.1Z" fill="currentColor" fill-opacity="0.62"/><rect x="1.5" y="4.95" width="13" height="8.8" rx="1.35" fill="currentColor"/><path d="M1.5 6.3C1.5 5.55 2.1 4.95 2.85 4.95H9.1L5.2 13.75H2.85C2.1 13.75 1.5 13.15 1.5 12.4V6.3Z" fill="#FFFFFF" fill-opacity="0.16"/><rect x="1.5" y="4.95" width="2" height="8.8" rx="0.8" fill="#000000" fill-opacity="0.16"/></svg>`,
+  folderBeardedOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.1C1.5 2.55 1.95 2.1 2.5 2.1H6.15L7.65 3.7H13.4C13.95 3.7 14.4 4.15 14.4 4.7V6.6H1.5V3.1Z" fill="currentColor" fill-opacity="0.58"/><rect x="3.35" y="4.4" width="9.3" height="4.9" rx="0.8" fill="#FFFFFF" fill-opacity="0.88"/><path d="M4.85 6H10.9M4.85 7.5H9.2" stroke="currentColor" stroke-opacity="0.4" stroke-width="0.9" stroke-linecap="round"/><path d="M1.65 13.7L3.1 7.15C3.22 6.64 3.67 6.28 4.19 6.28H14.1C14.72 6.28 15.17 6.87 15.01 7.47L13.5 13.05C13.38 13.44 13.03 13.7 12.62 13.7H1.65Z" fill="currentColor"/></svg>`,
+  folderMacosClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 4.1C1.4 3.05 2.25 2.2 3.3 2.2H5.85C6.35 2.2 6.82 2.42 7.14 2.8L7.92 3.72C8.1 3.93 8.37 4.05 8.65 4.05H12.7C13.75 4.05 14.6 4.9 14.6 5.95V7.1H1.4V4.1Z" fill="currentColor" fill-opacity="0.72"/><path d="M1.5 5.25H14.5" stroke="#000000" stroke-opacity="0.16" stroke-width="0.9"/><rect x="1.4" y="5.15" width="13.2" height="8.65" rx="2.25" fill="currentColor"/><path d="M3 5.82H13" stroke="#FFFFFF" stroke-opacity="0.46" stroke-width="0.85" stroke-linecap="round"/><path d="M2.6 12.35H13.4" stroke="#000000" stroke-opacity="0.12" stroke-width="0.65" stroke-linecap="round"/><path d="M2.9 13.08H13.1" stroke="#000000" stroke-opacity="0.2" stroke-width="0.7" stroke-linecap="round"/></svg>`,
+  folderMacosOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 4.05C1.4 3.03 2.23 2.2 3.25 2.2H5.8C6.3 2.2 6.77 2.42 7.09 2.8L7.85 3.7C8.03 3.92 8.3 4.05 8.58 4.05H12.6C13.62 4.05 14.45 4.88 14.45 5.9V7.1H1.4V4.05Z" fill="currentColor" fill-opacity="0.68"/><rect x="2.8" y="4.4" width="10.4" height="4.6" rx="1.15" fill="#FFFFFF" fill-opacity="0.84"/><path d="M1.92 13.75C1.47 13.75 1.16 13.31 1.3 12.88L2.86 7.05C3.03 6.42 3.6 5.98 4.25 5.98H13.9C14.64 5.98 15.14 6.72 14.87 7.4L13.43 12.74C13.23 13.34 12.68 13.75 12.04 13.75H1.92Z" fill="currentColor"/><path d="M4.25 6.65H13.65" stroke="#FFFFFF" stroke-opacity="0.44" stroke-width="0.8" stroke-linecap="round"/></svg>`,
+  folderVscodeClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.6C1.5 2.94 2.04 2.4 2.7 2.4H6.15L7.35 3.8H13.3C13.96 3.8 14.5 4.34 14.5 5V6.6H1.5V3.6Z" fill="currentColor" fill-opacity="0.68"/><rect x="2.75" y="4.5" width="10.5" height="2.4" rx="0.65" fill="#FFFFFF" fill-opacity="0.86"/><rect x="1.5" y="5.55" width="13" height="8.2" rx="1.45" fill="currentColor"/><path d="M2.3 13.1H13.7" stroke="#000000" stroke-opacity="0.18" stroke-width="0.75" stroke-linecap="round"/></svg>`,
+  folderVscodeOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.6C1.5 2.94 2.04 2.4 2.7 2.4H6.15L7.35 3.8H13.3C13.96 3.8 14.5 4.34 14.5 5V6.7H1.5V3.6Z" fill="currentColor" fill-opacity="0.64"/><rect x="3.1" y="4.2" width="9.8" height="5.3" rx="0.75" fill="#FFFFFF" fill-opacity="0.9"/><path d="M1.55 13.65L3.2 7.25C3.33 6.76 3.77 6.42 4.28 6.42H14.15C14.75 6.42 15.16 7 14.98 7.57L13.35 12.95C13.21 13.37 12.82 13.65 12.38 13.65H1.55Z" fill="currentColor"/></svg>`,
   folderOutlineClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.2L7.5 4.1H12.9C13.65 4.1 14.25 4.7 14.25 5.45V12C14.25 12.75 13.65 13.35 12.9 13.35H3.1C2.35 13.35 1.75 12.75 1.75 12V4Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M1.9 6.1H14.1" stroke="currentColor" stroke-opacity="0.38" stroke-width="1"/></svg>`,
   folderOutlineOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.15L7.4 4.05H12.45C13.2 4.05 13.8 4.65 13.8 5.4V6.4H3.45L1.75 12.2V4Z" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.9 13.15L3.45 6.6H14.45L12.85 13.15H1.9Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
   symlink: uiSvg('<path d="M9.5 3.5H12.5V6.5"/><path d="M12.5 3.5L7.5 8.5"/><path d="M6.5 4.5H3.5V12.5H11.5V9.5"/>', 'ic ic-link'),
@@ -361,54 +373,113 @@ const EXT_ICON_KEY: Record<string, keyof typeof FILE_SVGS> = {
 
 // Semantic folder role mapping -> styled live via CSS variables (--fd-*) per folderTheme.
 const FOLDER_ROLES: Record<string, string> = {
-  src: 'fd-src', source: 'fd-src', lib: 'fd-src', app: 'fd-src',
+  src: 'fd-src', source: 'fd-src', lib: 'fd-src', app: 'fd-src', models: 'fd-src', types: 'fd-src', schemas: 'fd-src',
   tests: 'fd-test', test: 'fd-test', __tests__: 'fd-test', spec: 'fd-test', validation: 'fd-test',
   docs: 'fd-doc', doc: 'fd-doc',
   scripts: 'fd-script', bin: 'fd-script', tools: 'fd-script',
   assets: 'fd-asset', images: 'fd-asset', img: 'fd-asset', static: 'fd-asset', public: 'fd-asset', styles: 'fd-asset',
   ui: 'fd-ui', components: 'fd-ui', views: 'fd-ui',
   server: 'fd-server', api: 'fd-server', backend: 'fd-server', agents: 'fd-server',
-  dist: 'fd-build', build: 'fd-build', out: 'fd-build', target: 'fd-build',
-  node_modules: 'fd-pkg', vendor: 'fd-pkg',
+  dist: 'fd-build', build: 'fd-build', out: 'fd-build', target: 'fd-build', docker: 'fd-build', deploy: 'fd-build', infra: 'fd-build',
+  node_modules: 'fd-pkg', vendor: 'fd-pkg', packages: 'fd-pkg',
   '.venv': 'fd-py', venv: 'fd-py', __pycache__: 'fd-py',
   '.git': 'fd-git', '.github': 'fd-git',
-  config: 'fd-cfg', '.vscode': 'fd-cfg', '.agents': 'fd-cfg', sidecars: 'fd-cfg', skills: 'fd-cfg',
+  config: 'fd-cfg', '.vscode': 'fd-cfg', '.agents': 'fd-cfg', sidecars: 'fd-cfg', skills: 'fd-cfg', hooks: 'fd-cfg', plugins: 'fd-cfg',
   runs: 'fd-run', work: 'fd-run', benchmarks: 'fd-run', experiments: 'fd-run', workloads: 'fd-run',
+  data: 'fd-data', datasets: 'fd-data', db: 'fd-data', database: 'fd-data', migrations: 'fd-data',
+  utils: 'fd-util', util: 'fd-util', helpers: 'fd-util', common: 'fd-util', shared: 'fd-util', core: 'fd-util',
 };
 
-// VS Code Material Icon Theme-inspired mini emblems rendered cleanly in folder bottom-right.
-function badgeSvg(body: string, bg: string): string {
-  return `<span class="folder-mini-emblem" style="background:${bg}"><svg viewBox="0 0 12 12" width="8" height="8" fill="none">${body}</svg></span>`;
+const FOLDER_GLYPH_PATHS: Record<string, string> = {
+  'fd-src': '<path d="M4.2 3.3L1.7 6L4.2 8.7M7.8 3.3L10.3 6L7.8 8.7" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>',
+  'fd-test': '<path d="M4.3 2.2H7.7M5 2.2V5L2.7 9.1C2.4 9.6 2.8 10.2 3.4 10.2H8.6C9.2 10.2 9.6 9.6 9.3 9.1L7 5V2.2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>',
+  'fd-doc': '<path d="M3 2.5H9V9.8H3V2.5ZM4.6 4.8H7.4M4.6 6.8H7.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'fd-script': '<path d="M2.6 3.8L5.3 6L2.6 8.2M6.2 8.3H9.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  'fd-asset': '<rect x="2" y="2.6" width="8" height="6.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><circle cx="4.5" cy="4.9" r="0.9" fill="currentColor"/><path d="M2.5 8.6L5 6.4L7 8L8.2 7L9.6 8.6" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/>',
+  'fd-ui': '<rect x="2.2" y="2.2" width="3.1" height="3.1" rx="0.6" fill="currentColor"/><rect x="6.7" y="2.2" width="3.1" height="3.1" rx="0.6" fill="currentColor" fill-opacity="0.72"/><rect x="2.2" y="6.7" width="7.6" height="3.1" rx="0.6" fill="currentColor" fill-opacity="0.88"/>',
+  'fd-server': '<rect x="2.2" y="2.4" width="7.6" height="2.8" rx="0.8" stroke="currentColor" stroke-width="1.2"/><rect x="2.2" y="6.8" width="7.6" height="2.8" rx="0.8" stroke="currentColor" stroke-width="1.2"/><circle cx="4" cy="3.8" r="0.65" fill="currentColor"/><circle cx="4" cy="8.2" r="0.65" fill="currentColor"/>',
+  'fd-build': '<path d="M6 1.8L9.8 3.9V8.1L6 10.2L2.2 8.1V3.9L6 1.8ZM6 6V10.2M6 6L9.8 3.9M6 6L2.2 3.9" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>',
+  'fd-pkg': '<path d="M2.6 4.2L6 2.2L9.4 4.2V7.8L6 9.8L2.6 7.8V4.2Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M4.5 5.4L7.5 7" stroke="currentColor" stroke-width="1.15"/>',
+  'fd-git': '<circle cx="4" cy="3.3" r="1.1" fill="currentColor"/><circle cx="4" cy="8.7" r="1.1" fill="currentColor"/><circle cx="8.2" cy="5.5" r="1.1" fill="currentColor"/><path d="M4 4.4V7.6M4 4.8L8.2 5.5" stroke="currentColor" stroke-width="1.2"/>',
+  'fd-cfg': '<circle cx="6" cy="6" r="1.8" stroke="currentColor" stroke-width="1.25"/><path d="M6 1.9V3.2M6 8.8V10.1M1.9 6H3.2M8.8 6H10.1M3.1 3.1L4 4M8 8L8.9 8.9M8.9 3.1L8 4M4 8L3.1 8.9" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/>',
+  'fd-run': '<path d="M3.8 2.7L9.3 6L3.8 9.3V2.7Z" fill="currentColor"/>',
+  'fd-data': '<ellipse cx="6" cy="3.2" rx="3.4" ry="1.35" stroke="currentColor" stroke-width="1.15"/><path d="M2.6 3.2V8.8C2.6 9.55 4.1 10.15 6 10.15C7.9 10.15 9.4 9.55 9.4 8.8V3.2M2.6 6C2.6 6.75 4.1 7.35 6 7.35C7.9 7.35 9.4 6.75 9.4 6" stroke="currentColor" stroke-width="1.15"/>',
+  'fd-util': '<path d="M6 1.8L7 4.7L9.9 5.7L7 6.7L6 9.6L5 6.7L2.1 5.7L5 4.7L6 1.8Z" fill="currentColor"/>',
+};
+
+const FOLDER_EMBLEM_BG: Record<string, string> = {
+  'fd-src': '#15803d',
+  'fd-test': '#0f766e',
+  'fd-doc': '#0369a1',
+  'fd-script': '#b45309',
+  'fd-asset': '#be185d',
+  'fd-ui': '#6d28d9',
+  'fd-server': '#1d4ed8',
+  'fd-build': '#c2410c',
+  'fd-pkg': '#4d7c0f',
+  'fd-git': '#dc2626',
+  'fd-cfg': '#4338ca',
+  'fd-run': '#0284c7',
+  'fd-data': '#0d9488',
+  'fd-util': '#7c3aed',
+};
+
+const PY_MINI_BADGE =
+  '<span class="folder-mini-emblem folder-mini-py"><svg viewBox="0 0 16 16" width="9" height="9" fill="none"><path d="M7.9 1.6C5.4 1.6 5.6 2.7 5.6 2.7V4.2H8.1V4.7H4.2C4.2 4.7 2.2 4.5 2.2 7.2C2.2 9.9 3.9 9.8 3.9 9.8H5V8.3C5 8.3 4.9 6.6 6.7 6.6H9.6C9.6 6.6 11.2 6.6 11.2 5V2.8C11.2 2.8 11.5 1.6 7.9 1.6Z" fill="#3776AB"/><path d="M8.1 14.4C10.6 14.4 10.4 13.3 10.4 13.3V11.8H7.9V11.3H11.8C11.8 11.3 13.8 11.5 13.8 8.8C13.8 6.1 12.1 6.2 12.1 6.2H11V7.7C11 7.7 11.1 9.4 9.3 9.4H6.4C6.4 9.4 4.8 9.4 4.8 11V13.2C4.8 13.2 4.5 14.4 8.1 14.4Z" fill="#FFD43B"/></svg></span>';
+
+function renderCornerEmblem(roleCls: string): string {
+  if (roleCls === 'fd-py') return PY_MINI_BADGE;
+  const body = FOLDER_GLYPH_PATHS[roleCls];
+  const bg = FOLDER_EMBLEM_BG[roleCls];
+  if (!body || !bg) return '';
+  return `<span class="folder-mini-emblem" style="background:${bg};color:#fff"><svg viewBox="0 0 12 12" width="8" height="8" fill="none">${body}</svg></span>`;
 }
 
-const FOLDER_EMBLEMS: Record<string, string> = {
-  'fd-src': badgeSvg('<path d="M4.2 3.3L1.7 6L4.2 8.7M7.8 3.3L10.3 6L7.8 8.7" stroke="#fff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>', '#15803d'),
-  'fd-test': badgeSvg('<path d="M4.3 2.2H7.7M5 2.2V5L2.7 9.1C2.4 9.6 2.8 10.2 3.4 10.2H8.6C9.2 10.2 9.6 9.6 9.3 9.1L7 5V2.2" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>', '#0f766e'),
-  'fd-doc': badgeSvg('<path d="M3 2.5H9V9.8H3V2.5ZM4.6 4.8H7.4M4.6 6.8H7.4" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>', '#0369a1'),
-  'fd-script': badgeSvg('<path d="M2.6 3.8L5.3 6L2.6 8.2M6.2 8.3H9.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>', '#b45309'),
-  'fd-asset': badgeSvg('<rect x="2" y="2.6" width="8" height="6.8" rx="1.2" stroke="#fff" stroke-width="1.2"/><circle cx="4.5" cy="4.9" r="0.9" fill="#fff"/><path d="M2.5 8.6L5 6.4L7 8L8.2 7L9.6 8.6" stroke="#fff" stroke-width="1.15" stroke-linecap="round"/>', '#be185d'),
-  'fd-ui': badgeSvg('<rect x="2.2" y="2.2" width="3.1" height="3.1" rx="0.6" fill="#fff"/><rect x="6.7" y="2.2" width="3.1" height="3.1" rx="0.6" fill="#fff" fill-opacity="0.72"/><rect x="2.2" y="6.7" width="7.6" height="3.1" rx="0.6" fill="#fff" fill-opacity="0.88"/>', '#6d28d9'),
-  'fd-server': badgeSvg('<rect x="2.2" y="2.4" width="7.6" height="2.8" rx="0.8" stroke="#fff" stroke-width="1.2"/><rect x="2.2" y="6.8" width="7.6" height="2.8" rx="0.8" stroke="#fff" stroke-width="1.2"/><circle cx="4" cy="3.8" r="0.65" fill="#fff"/><circle cx="4" cy="8.2" r="0.65" fill="#fff"/>', '#1d4ed8'),
-  'fd-build': badgeSvg('<path d="M6 1.8L9.8 3.9V8.1L6 10.2L2.2 8.1V3.9L6 1.8ZM6 6V10.2M6 6L9.8 3.9M6 6L2.2 3.9" stroke="#fff" stroke-width="1.15" stroke-linejoin="round"/>', '#c2410c'),
-  'fd-pkg': badgeSvg('<path d="M2.6 4.2L6 2.2L9.4 4.2V7.8L6 9.8L2.6 7.8V4.2Z" stroke="#fff" stroke-width="1.25" stroke-linejoin="round"/><path d="M4.5 5.4L7.5 7" stroke="#fff" stroke-width="1.15"/>', '#4d7c0f'),
-  'fd-git': badgeSvg('<circle cx="4" cy="3.3" r="1.1" fill="#fff"/><circle cx="4" cy="8.7" r="1.1" fill="#fff"/><circle cx="8.2" cy="5.5" r="1.1" fill="#fff"/><path d="M4 4.4V7.6M4 4.8L8.2 5.5" stroke="#fff" stroke-width="1.2"/>', '#dc2626'),
-  'fd-cfg': badgeSvg('<circle cx="6" cy="6" r="1.8" stroke="#fff" stroke-width="1.25"/><path d="M6 1.9V3.2M6 8.8V10.1M1.9 6H3.2M8.8 6H10.1M3.1 3.1L4 4M8 8L8.9 8.9M8.9 3.1L8 4M4 8L3.1 8.9" stroke="#fff" stroke-width="1.15" stroke-linecap="round"/>', '#4338ca'),
-  'fd-py': '<span class="folder-mini-emblem folder-mini-py"><svg viewBox="0 0 16 16" width="9" height="9" fill="none"><path d="M7.9 1.6C5.4 1.6 5.6 2.7 5.6 2.7V4.2H8.1V4.7H4.2C4.2 4.7 2.2 4.5 2.2 7.2C2.2 9.9 3.9 9.8 3.9 9.8H5V8.3C5 8.3 4.9 6.6 6.7 6.6H9.6C9.6 6.6 11.2 6.6 11.2 5V2.8C11.2 2.8 11.5 1.6 7.9 1.6Z" fill="#3776AB"/><path d="M8.1 14.4C10.6 14.4 10.4 13.3 10.4 13.3V11.8H7.9V11.3H11.8C11.8 11.3 13.8 11.5 13.8 8.8C13.8 6.1 12.1 6.2 12.1 6.2H11V7.7C11 7.7 11.1 9.4 9.3 9.4H6.4C6.4 9.4 4.8 9.4 4.8 11V13.2C4.8 13.2 4.5 14.4 8.1 14.4Z" fill="#FFD43B"/></svg></span>',
-};
+function renderMacosCenterGlyph(roleCls: string): string {
+  const body =
+    roleCls === 'fd-py'
+      ? '<path d="M5.9 1.8C4.3 1.8 4.4 2.6 4.4 2.6V3.5H6.1V3.9H3.5C3.5 3.9 2.2 3.8 2.2 5.5C2.2 7.2 3.3 7.1 3.3 7.1H4V6.2C4 6.2 4 5.1 5.1 5.1H7C7 5.1 8 5.1 8 4V2.6C8 2.6 8.2 1.8 5.9 1.8ZM6.1 10.2C7.7 10.2 7.6 9.4 7.6 9.4V8.5H5.9V8.1H8.5C8.5 8.1 9.8 8.2 9.8 6.5C9.8 4.8 8.7 4.9 8.7 4.9H8V5.8C8 5.8 8 6.9 6.9 6.9H5C5 6.9 4 6.9 4 8V9.4C4 9.4 3.8 10.2 6.1 10.2Z" fill="currentColor"/>'
+      : FOLDER_GLYPH_PATHS[roleCls];
+  if (!body) return '';
+  return `<span class="folder-macos-glyph"><svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none">${body}</svg></span>`;
+}
 
-function renderFolderSvg(name: string, expanded: boolean, folderStyle: 'material' | 'outline' | 'minimal' = 'material'): string {
+export function getFolderBaseSvg(expanded: boolean, folderStyle: FolderStyle = 'material'): string {
+  switch (folderStyle) {
+    case 'catppuccin':
+      return expanded ? ICONS.folderCatppuccinOpen : ICONS.folderCatppuccinClosed;
+    case 'symbols':
+      return expanded ? ICONS.folderSymbolsOpen : ICONS.folderSymbolsClosed;
+    case 'bearded':
+      return expanded ? ICONS.folderBeardedOpen : ICONS.folderBeardedClosed;
+    case 'macos':
+      return expanded ? ICONS.folderMacosOpen : ICONS.folderMacosClosed;
+    case 'vscode':
+      return expanded ? ICONS.folderVscodeOpen : ICONS.folderVscodeClosed;
+    case 'outline':
+      return expanded ? ICONS.folderOutlineOpen : ICONS.folderOutlineClosed;
+    case 'minimal':
+    case 'material':
+    default:
+      return expanded ? ICONS.folderOpen : ICONS.folderClosed;
+  }
+}
+
+function renderFolderSvg(name: string, expanded: boolean, folderStyle: FolderStyle = 'material'): string {
   const lower = name.toLowerCase();
   const roleCls = FOLDER_ROLES[lower] || 'fd-default';
-  const base =
-    folderStyle === 'outline'
-      ? expanded
-        ? ICONS.folderOutlineOpen
-        : ICONS.folderOutlineClosed
-      : expanded
-        ? ICONS.folderOpen
-        : ICONS.folderClosed;
-  const emblem = folderStyle === 'material' ? (FOLDER_EMBLEMS[roleCls] || '') : '';
-  return `<span class="folder-svg-wrap ${roleCls} fs-${folderStyle}">${base}${emblem}</span>`;
+  const base = getFolderBaseSvg(expanded, folderStyle);
+  let decor = '';
+  if (folderStyle === 'material' || folderStyle === 'vscode') {
+    decor = renderCornerEmblem(roleCls);
+  } else if (folderStyle === 'macos' && !expanded) {
+    decor = renderMacosCenterGlyph(roleCls);
+  }
+  return `<span class="folder-svg-wrap ${roleCls} fs-${folderStyle}">${base}${decor}</span>`;
+}
+
+export function renderFolderPreviewSvg(folderStyle: FolderStyle): string {
+  return renderFolderSvg('src', false, folderStyle);
 }
 
 export function fileIconHtml(
@@ -417,7 +488,7 @@ export function fileIconHtml(
   kind: 'dir' | 'file' | 'symlink',
   expanded = false,
   linkTargetKind?: string,
-  folderStyle: 'material' | 'outline' | 'minimal' = 'material',
+  folderStyle: FolderStyle = 'material',
 ): string {
   if (kind === 'dir' || linkTargetKind === 'dir') {
     const sym = kind === 'symlink' ? '<span class="sym-dot">↗</span>' : '';

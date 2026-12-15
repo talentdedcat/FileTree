@@ -37959,8 +37959,17 @@ var VALID_CODE_THEMES = /* @__PURE__ */ new Set([
   "rosepine",
   "vscode"
 ]);
-var VALID_FOLDER_THEMES = /* @__PURE__ */ new Set(["semantic", "vibrant", "pastel", "nordic", "mono"]);
-var VALID_FOLDER_STYLES = /* @__PURE__ */ new Set(["material", "outline", "minimal"]);
+var VALID_FOLDER_THEMES = /* @__PURE__ */ new Set(["semantic", "vibrant", "pastel", "nordic", "amber", "mono"]);
+var VALID_FOLDER_STYLES = /* @__PURE__ */ new Set([
+  "material",
+  "catppuccin",
+  "symbols",
+  "bearded",
+  "macos",
+  "vscode",
+  "outline",
+  "minimal"
+]);
 var DEFAULT_PREFS = {
   lang: "zh",
   codeTheme: "one",
@@ -38719,8 +38728,8 @@ function createFileTreeServer(dataDir) {
       inputSchema: external_exports.object({
         lang: external_exports.enum(["zh", "en"]).optional(),
         codeTheme: external_exports.enum(["one", "catppuccin", "github", "tokyo", "dracula", "nord", "solarized", "gruvbox", "rosepine", "vscode"]).optional(),
-        folderTheme: external_exports.enum(["semantic", "vibrant", "pastel", "nordic", "mono"]).optional(),
-        folderStyle: external_exports.enum(["material", "outline", "minimal"]).optional(),
+        folderTheme: external_exports.enum(["semantic", "vibrant", "pastel", "nordic", "amber", "mono"]).optional(),
+        folderStyle: external_exports.enum(["material", "catppuccin", "symbols", "bearded", "macos", "vscode", "outline", "minimal"]).optional(),
         ignoreMode: external_exports.enum(["dim", "hide", "normal"]).optional(),
         ignoreItalic: external_exports.boolean().optional(),
         ignoreBlur: external_exports.boolean().optional(),

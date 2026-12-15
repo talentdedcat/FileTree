@@ -26,8 +26,10 @@ const MAX_RECENT_ROOTS = 10;
 const VALID_CODE_THEMES = new Set<CodeTheme>([
   'one', 'catppuccin', 'github', 'tokyo', 'dracula', 'nord', 'solarized', 'gruvbox', 'rosepine', 'vscode',
 ]);
-const VALID_FOLDER_THEMES = new Set<FolderTheme>(['semantic', 'vibrant', 'pastel', 'nordic', 'mono']);
-const VALID_FOLDER_STYLES = new Set<FolderStyle>(['material', 'outline', 'minimal']);
+const VALID_FOLDER_THEMES = new Set<FolderTheme>(['semantic', 'vibrant', 'pastel', 'nordic', 'amber', 'mono']);
+const VALID_FOLDER_STYLES = new Set<FolderStyle>([
+  'material', 'catppuccin', 'symbols', 'bearded', 'macos', 'vscode', 'outline', 'minimal',
+]);
 
 export const DEFAULT_PREFS: UserPrefs = {
   lang: 'zh',

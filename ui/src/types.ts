@@ -17,8 +17,8 @@ export type CodeTheme =
   | 'gruvbox'
   | 'rosepine'
   | 'vscode';
-export type FolderTheme = 'semantic' | 'vibrant' | 'pastel' | 'nordic' | 'mono';
-export type FolderStyle = 'material' | 'outline' | 'minimal';
+export type FolderTheme = 'semantic' | 'vibrant' | 'pastel' | 'nordic' | 'amber' | 'mono';
+export type FolderStyle = 'material' | 'catppuccin' | 'symbols' | 'bearded' | 'macos' | 'vscode' | 'outline' | 'minimal';
 
 export interface UserPrefs {
   lang: Lang;

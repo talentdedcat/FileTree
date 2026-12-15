@@ -330,7 +330,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(dlEscape.isError, true);
 
-  // 7. Preferences persistence (including code & folder themes + folder icon style)
+  // 7. Preferences persistence (including code & folder themes + new VS Code folder styles)
   const prefRes = await client.callTool({
     name: 'app_save_prefs',
     arguments: {
@@ -338,16 +338,24 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
       ignoreOpacity: 0.38,
       lang: 'en',
       codeTheme: 'rosepine',
-      folderTheme: 'pastel',
-      folderStyle: 'outline',
+      folderTheme: 'amber',
+      folderStyle: 'macos',
     },
   });
   assert.equal(prefRes.structuredContent.prefs.ignoreBlur, true);
   assert.equal(prefRes.structuredContent.prefs.ignoreOpacity, 0.38);
   assert.equal(prefRes.structuredContent.prefs.lang, 'en');
   assert.equal(prefRes.structuredContent.prefs.codeTheme, 'rosepine');
-  assert.equal(prefRes.structuredContent.prefs.folderTheme, 'pastel');
-  assert.equal(prefRes.structuredContent.prefs.folderStyle, 'outline');
+  assert.equal(prefRes.structuredContent.prefs.folderTheme, 'amber');
+  assert.equal(prefRes.structuredContent.prefs.folderStyle, 'macos');
+
+  for (const style of ['material', 'catppuccin', 'symbols', 'bearded', 'macos', 'vscode', 'outline', 'minimal']) {
+    const styleRes = await client.callTool({
+      name: 'app_save_prefs',
+      arguments: { folderStyle: style },
+    });
+    assert.equal(styleRes.structuredContent.prefs.folderStyle, style, `folderStyle=${style} must persist`);
+  }
 
   // 8. Performance smoke check on a synthetic 200-entry repo (zero machine-local paths)
   const perfDir = path.join(base, 'perf-repo');
@@ -441,7 +449,7 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.equal(hl.getLanguageAccentColor('.py', 'main.py').toLowerCase(), '#3572a5');
   assert.equal(hl.getLanguageAccentColor('.ts', 'index.ts').toLowerCase(), '#3178c6');
 
-  // VS Code-style icons & CSS-tokenized folders (Material badges, outline, minimal)
+  // VS Code-style icons & CSS-tokenized folders (all 8 VS Code folder styles)
   const pyIcon = ic.fileIconHtml('app.py', '.py', 'file');
   assert.ok(pyIcon.includes('#3776AB') && pyIcon.includes('#FFD43B'));
   const csvIcon = ic.fileIconHtml('metrics.csv', '.csv', 'file');
@@ -458,4 +466,14 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.ok(srcDir.includes('fd-src') && srcDir.includes('folder-mini-emblem'));
   const srcOutline = ic.fileIconHtml('src', '', 'dir', false, undefined, 'outline');
   assert.ok(srcOutline.includes('fs-outline') && !srcOutline.includes('folder-mini-emblem'));
+  const srcMacos = ic.fileIconHtml('src', '', 'dir', false, undefined, 'macos');
+  assert.ok(srcMacos.includes('fs-macos') && srcMacos.includes('folder-macos-glyph'));
+  const srcVscode = ic.fileIconHtml('data', '', 'dir', false, undefined, 'vscode');
+  assert.ok(srcVscode.includes('fs-vscode') && srcVscode.includes('fd-data') && srcVscode.includes('folder-mini-emblem'));
+  for (const style of ['catppuccin', 'symbols', 'bearded', 'minimal']) {
+    const closedHtml = ic.fileIconHtml('utils', '', 'dir', false, undefined, style);
+    const openHtml = ic.fileIconHtml('utils', '', 'dir', true, undefined, style);
+    assert.ok(closedHtml.includes(`fs-${style}`) && closedHtml.includes('fd-util'));
+    assert.ok(openHtml.includes(`fs-${style}`) && closedHtml !== openHtml, `${style} closed/open SVGs must differ`);
+  }
 });
