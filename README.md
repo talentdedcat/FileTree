@@ -55,13 +55,16 @@ fast search, and full file management.
     edits.
   - Built-in Markdown rendered preview, inline image preview, Git **Changes**
     tab, unified **Diff** view, and clickable parent-path breadcrumbs.
-- **Complete file operations &amp; fast search**:
+- **Complete file operations, local download &amp; fast search**:
   - Create files/folders (nested paths supported), inline rename (`F2`), move
-    to path, duplicate, copy relative/absolute path, safe delete (recursive
+    to path, duplicate, copy relative/absolute path, **download files or
+    zipped folders (`.zip`) directly to your local machine** (from the viewer
+    toolbar, tree hover actions, or right-click menu), safe delete (recursive
     confirmation showing child count), and `Ctrl/Cmd+P` fuzzy filename
-    (`git ls-files`) + text content (`git grep`) search.
-  - One-click **Open in Native Right Tab** and **Attach to Chat** integration,
-    plus live **中文 / EN** bilingual UI.
+    (`git ls-files`) + text content (`git grep -z`) search.
+  - One-click **Open in Native Right Tab** and **Attach / Toggle in Chat
+    Context** (including selected line ranges and live unsaved edits in
+    conversation-bound views), plus live **中文 / EN** bilingual UI.
 
 ## Requirements
 

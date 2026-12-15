@@ -36665,6 +36665,7 @@ var L = "text/html;profile=mcp-app";
 import fs2 from "node:fs/promises";
 import os from "node:os";
 import path2 from "node:path";
+import { deflateRawSync } from "node:zlib";
 
 // server/src/git.ts
 import { execFile, spawn } from "node:child_process";
@@ -37060,7 +37061,7 @@ async function listGitTrackedAndUntracked(repoRoot, workspaceRoot) {
 async function gitGrepSearch(repoRoot, workspaceRoot, query, caseSensitive, limit) {
   const relSub = path.relative(repoRoot, canonicalPath(workspaceRoot));
   if (relSub.startsWith("..") || path.isAbsolute(relSub)) return null;
-  const args = ["grep", "-n", "-I", "--no-color", "-F", "--max-count", "20"];
+  const args = ["grep", "-n", "-I", "--no-color", "-F", "-z", "--max-count", "20"];
   if (!caseSensitive) args.push("-i");
   args.push("-e", query, "--");
   if (relSub) args.push(toPosix(relSub));
@@ -37071,14 +37072,14 @@ async function gitGrepSearch(repoRoot, workspaceRoot, query, caseSensitive, limi
   const matches = [];
   for (const rawLine of res.stdout.split("\n")) {
     if (!rawLine) continue;
-    const firstColon = rawLine.indexOf(":");
-    if (firstColon <= 0) continue;
-    const secondColon = rawLine.indexOf(":", firstColon + 1);
-    if (secondColon <= firstColon) continue;
-    const repoPath = rawLine.slice(0, firstColon);
-    const lineNum = Number.parseInt(rawLine.slice(firstColon + 1, secondColon), 10);
+    const firstNul = rawLine.indexOf("\0");
+    if (firstNul <= 0) continue;
+    const secondNul = rawLine.indexOf("\0", firstNul + 1);
+    if (secondNul <= firstNul) continue;
+    const repoPath = rawLine.slice(0, firstNul);
+    const lineNum = Number.parseInt(rawLine.slice(firstNul + 1, secondNul), 10);
     if (!Number.isFinite(lineNum)) continue;
-    const preview = rawLine.slice(secondColon + 1).slice(0, 240);
+    const preview = rawLine.slice(secondNul + 1).slice(0, 240);
     const relPath = prefix ? repoPath.startsWith(prefix) ? repoPath.slice(prefix.length) : repoPath : repoPath;
     matches.push({ relPath, line: lineNum, preview });
     if (matches.length >= limit) break;
@@ -37092,8 +37093,37 @@ var MAX_DIR_LIMIT = 2e3;
 var DEFAULT_READ_BYTES = 512 * 1024;
 var MAX_READ_BYTES = 2 * 1024 * 1024;
 var MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+var DEFAULT_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+var MAX_ZIP_FILES = 2e3;
 var MAX_SEARCH_WALK_FILES = 15e3;
 var STAT_CONCURRENCY = 48;
+var DOWNLOAD_MIME_BY_EXT = {
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".ts": "text/plain; charset=utf-8",
+  ".py": "text/x-python; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+  ".yaml": "text/yaml; charset=utf-8",
+  ".yml": "text/yaml; charset=utf-8",
+  ".pdf": "application/pdf",
+  ".zip": "application/zip",
+  ".gz": "application/gzip",
+  ".tar": "application/x-tar",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".bmp": "image/bmp"
+};
 var IMAGE_MIME_BY_EXT = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -37746,6 +37776,169 @@ async function searchWorkspace(rawRoot, query, opts = {}) {
     }
   }
   return { mode: "content", query: trimmed, contentMatches: matches, truncated };
+}
+var CRC32_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    }
+    tbl[i] = c >>> 0;
+  }
+  return tbl;
+})();
+function crc32(buf) {
+  let c = 4294967295;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 255] ^ c >>> 8;
+  }
+  return (c ^ 4294967295) >>> 0;
+}
+function toDosTimeDate(mtimeMs) {
+  const d = new Date(mtimeMs || Date.now());
+  const year = Math.max(1980, Math.min(2107, d.getFullYear()));
+  const time3 = (d.getHours() & 31) << 11 | (d.getMinutes() & 63) << 5 | d.getSeconds() >> 1 & 31;
+  const date5 = (year - 1980 & 127) << 9 | (d.getMonth() + 1 & 15) << 5 | d.getDate() & 31;
+  return { time: time3, date: date5 };
+}
+function buildZipBuffer(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const raw = entry.data;
+    const checksum = crc32(raw);
+    const { time: time3, date: date5 } = toDosTimeDate(entry.mtimeMs);
+    let method = 0;
+    let payload = raw;
+    if (!entry.isDir && raw.length > 64) {
+      const deflated = deflateRawSync(raw, { level: 6 });
+      if (deflated.length < raw.length) {
+        method = 8;
+        payload = deflated;
+      }
+    }
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(67324752, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(2048, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt16LE(time3, 10);
+    local.writeUInt16LE(date5, 12);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(payload.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, nameBuf, payload);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(33639248, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(2048, 8);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt16LE(time3, 12);
+    central.writeUInt16LE(date5, 14);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(payload.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(entry.isDir ? 16 : 0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBuf);
+    offset += local.length + nameBuf.length + payload.length;
+  }
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(101010256, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+async function prepareDownloadEntry(rawRoot, relPath, opts = {}) {
+  const root = validateRootDir(rawRoot);
+  const { absPath, normRel } = resolveInsideRoot(root, relPath);
+  const maxBytes = Math.max(64 * 1024, opts.maxBytes ?? DEFAULT_DOWNLOAD_BYTES);
+  const st = await fs2.stat(absPath);
+  const baseName = path2.basename(absPath) || "workspace";
+  if (st.isFile()) {
+    if (st.size > maxBytes) {
+      throw new Error(
+        `File exceeds download limit (${(st.size / (1024 * 1024)).toFixed(1)} MB > ${(maxBytes / (1024 * 1024)).toFixed(0)} MB).`
+      );
+    }
+    const data = await fs2.readFile(absPath);
+    const ext = path2.extname(baseName).toLowerCase();
+    const mimeType = DOWNLOAD_MIME_BY_EXT[ext] ?? "application/octet-stream";
+    return {
+      filename: baseName,
+      mimeType,
+      data,
+      size: data.length,
+      isArchive: false,
+      fileCount: 1
+    };
+  }
+  if (!st.isDirectory()) {
+    throw new Error(`Unsupported entry type for download: ${normRel || baseName}`);
+  }
+  const zipEntries = [];
+  let totalBytes = 0;
+  let fileCount = 0;
+  const rootPrefix = `${baseName}/`;
+  const walk = async (dirAbs, relPrefix) => {
+    const dirents = await fs2.readdir(dirAbs, { withFileTypes: true });
+    let hasAdded = false;
+    for (const d of dirents) {
+      if (d.name === ".git") continue;
+      if (d.isSymbolicLink()) continue;
+      const childAbs = path2.join(dirAbs, d.name);
+      const childZipPath = `${relPrefix}${d.name}`;
+      if (d.isDirectory()) {
+        hasAdded = true;
+        await walk(childAbs, `${childZipPath}/`);
+      } else if (d.isFile()) {
+        fileCount++;
+        if (fileCount > MAX_ZIP_FILES) {
+          throw new Error(`Folder contains too many files to zip (limit: ${MAX_ZIP_FILES} files).`);
+        }
+        const fst = await fs2.stat(childAbs);
+        totalBytes += fst.size;
+        if (totalBytes > maxBytes) {
+          throw new Error(
+            `Folder exceeds download size limit (${(maxBytes / (1024 * 1024)).toFixed(0)} MB uncompressed).`
+          );
+        }
+        const buf = await fs2.readFile(childAbs);
+        zipEntries.push({ name: childZipPath, data: buf, mtimeMs: fst.mtimeMs });
+        hasAdded = true;
+      }
+    }
+    if (!hasAdded) {
+      zipEntries.push({ name: relPrefix, data: Buffer.alloc(0), mtimeMs: st.mtimeMs, isDir: true });
+    }
+  };
+  await walk(absPath, rootPrefix);
+  const zipBuf = buildZipBuffer(zipEntries);
+  return {
+    filename: `${baseName}.zip`,
+    mimeType: "application/zip",
+    data: zipBuf,
+    size: zipBuf.length,
+    isArchive: true,
+    fileCount
+  };
 }
 
 // server/src/prefs.ts
@@ -38503,6 +38696,33 @@ function createFileTreeServer(dataDir) {
       try {
         const prefs = await prefsStore.update(patch);
         return okResult("ok", { kind: "prefs", prefs });
+      } catch (err) {
+        return errResult(err);
+      }
+    }
+  );
+  server.registerTool(
+    "app_download_entry",
+    {
+      description: "Read raw file bytes (or zipped folder archive) as base64 for local download.",
+      inputSchema: external_exports.object({
+        root: external_exports.string().min(1),
+        relPath: external_exports.string().default("")
+      }),
+      _meta: APP_ONLY_META
+    },
+    async ({ root, relPath }) => {
+      try {
+        const dl = await prepareDownloadEntry(root, relPath, { maxBytes: 8 * 1024 * 1024 });
+        return okResult("ok", {
+          kind: "download",
+          filename: dl.filename,
+          mimeType: dl.mimeType,
+          base64: dl.data.toString("base64"),
+          size: dl.size,
+          isArchive: dl.isArchive,
+          fileCount: dl.fileCount
+        });
       } catch (err) {
         return errResult(err);
       }

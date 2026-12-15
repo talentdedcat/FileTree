@@ -20,6 +20,7 @@ import {
   deleteEntry,
   duplicateEntry,
   listDirectory,
+  prepareDownloadEntry,
   readFileEntry,
   renameEntry,
   resolveInsideRoot,
@@ -577,6 +578,34 @@ export function createFileTreeServer(dataDir: string): McpServer {
       try {
         const prefs = await prefsStore.update(patch);
         return okResult('ok', { kind: 'prefs', prefs });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_download_entry',
+    {
+      description: 'Read raw file bytes (or zipped folder archive) as base64 for local download.',
+      inputSchema: z.object({
+        root: z.string().min(1),
+        relPath: z.string().default(''),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ root, relPath }) => {
+      try {
+        const dl = await prepareDownloadEntry(root, relPath, { maxBytes: 8 * 1024 * 1024 });
+        return okResult('ok', {
+          kind: 'download',
+          filename: dl.filename,
+          mimeType: dl.mimeType,
+          base64: dl.data.toString('base64'),
+          size: dl.size,
+          isArchive: dl.isArchive,
+          fileCount: dl.fileCount,
+        });
       } catch (err) {
         return errResult(err);
       }

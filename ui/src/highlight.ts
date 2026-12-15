@@ -881,6 +881,36 @@ function renderInlineMarkdown(text: string): string {
   return out;
 }
 
+const FENCE_LANG_TO_EXT: Record<string, { ext: string; name?: string }> = {
+  py: { ext: '.py' }, python: { ext: '.py' },
+  ts: { ext: '.ts' }, typescript: { ext: '.ts' },
+  tsx: { ext: '.tsx' }, jsx: { ext: '.jsx' },
+  js: { ext: '.js' }, javascript: { ext: '.js' }, mjs: { ext: '.mjs' }, cjs: { ext: '.cjs' },
+  rs: { ext: '.rs' }, rust: { ext: '.rs' },
+  go: { ext: '.go' }, golang: { ext: '.go' },
+  c: { ext: '.c' }, cpp: { ext: '.cpp' }, 'c++': { ext: '.cpp' }, cxx: { ext: '.cpp' },
+  cs: { ext: '.cs' }, csharp: { ext: '.cs' }, 'c#': { ext: '.cs' },
+  java: { ext: '.java' }, kt: { ext: '.kt' }, kotlin: { ext: '.kt' }, scala: { ext: '.scala' }, swift: { ext: '.swift' }, dart: { ext: '.dart' },
+  v: { ext: '.v' }, verilog: { ext: '.v' }, sv: { ext: '.sv' }, systemverilog: { ext: '.sv' }, vhdl: { ext: '.vhd' },
+  tcl: { ext: '.tcl' }, sdc: { ext: '.sdc' }, spice: { ext: '.sp' },
+  sh: { ext: '.sh' }, shell: { ext: '.sh' }, bash: { ext: '.sh' }, zsh: { ext: '.sh' }, fish: { ext: '.sh' },
+  ps1: { ext: '.ps1' }, powershell: { ext: '.ps1' },
+  sql: { ext: '.sql' }, lua: { ext: '.lua' }, rb: { ext: '.rb' }, ruby: { ext: '.rb' },
+  php: { ext: '.php' }, pl: { ext: '.pl' }, perl: { ext: '.pl' }, r: { ext: '.r' },
+  jl: { ext: '.jl' }, julia: { ext: '.jl' }, hs: { ext: '.hs' }, haskell: { ext: '.hs' },
+  ex: { ext: '.ex' }, elixir: { ext: '.ex' }, erl: { ext: '.erl' }, erlang: { ext: '.erl' },
+  tex: { ext: '.tex' }, latex: { ext: '.tex' }, matlab: { ext: '.m' }, nix: { ext: '.nix' },
+  proto: { ext: '.proto' }, protobuf: { ext: '.proto' }, graphql: { ext: '.graphql' }, gql: { ext: '.gql' },
+  lisp: { ext: '.lisp' }, clojure: { ext: '.clj' }, asm: { ext: '.asm' },
+  css: { ext: '.css' }, scss: { ext: '.scss' }, less: { ext: '.less' },
+  html: { ext: '.html' }, xml: { ext: '.xml' }, svg: { ext: '.svg' }, vue: { ext: '.vue' }, svelte: { ext: '.svelte' },
+  json: { ext: '.json' }, jsonc: { ext: '.jsonc' }, yaml: { ext: '.yaml' }, yml: { ext: '.yml' },
+  toml: { ext: '.toml' }, ini: { ext: '.ini' }, md: { ext: '.md' }, markdown: { ext: '.md' }, diff: { ext: '.diff' }, patch: { ext: '.patch' },
+  dockerfile: { ext: '', name: 'Dockerfile' }, docker: { ext: '', name: 'Dockerfile' },
+  makefile: { ext: '', name: 'Makefile' }, make: { ext: '', name: 'Makefile' },
+  cmake: { ext: '.cmake', name: 'CMakeLists.txt' },
+};
+
 /**
  * Lightweight, XSS-safe Markdown preview renderer with stateful syntax highlighting inside code blocks.
  */
@@ -892,9 +922,12 @@ export function renderMarkdownPreview(md: string): string {
   while (i < lines.length) {
     const line = lines[i];
 
-    const fence = /^```([\w+-]*)/.exec(line.trim());
+    const fence = /^```([\w+#.-]*)/.exec(line.trim());
     if (fence) {
-      const langExt = fence[1] ? `.${fence[1].toLowerCase()}` : '';
+      const langKey = (fence[1] || '').toLowerCase();
+      const mapped = FENCE_LANG_TO_EXT[langKey];
+      const langExt = mapped ? mapped.ext : (langKey ? `.${langKey}` : '');
+      const langName = mapped?.name ?? (fence[1] || '');
       const rawBlock: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
@@ -902,7 +935,7 @@ export function renderMarkdownPreview(md: string): string {
         i++;
       }
       i++;
-      const highlighted = highlightLines(rawBlock.join('\n'), langExt, fence[1] || '');
+      const highlighted = highlightLines(rawBlock.join('\n'), langExt, langName);
       out.push(`<pre class="md-pre"><code>${highlighted.join('\n')}</code></pre>`);
       continue;
     }

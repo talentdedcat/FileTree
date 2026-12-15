@@ -17,6 +17,7 @@ import {
   deleteEntry,
   duplicateEntry,
   listDirectory,
+  prepareDownloadEntry,
   readFileEntry,
   renameEntry,
   resolveInsideRoot,
@@ -147,7 +148,9 @@ export function createSidecarHandlers(dataDir: string): Record<string, ApiHandle
       ]);
 
       const payload = { kind: remember ? 'root_state' : 'bootstrap', root, workspaces, prefs, listing };
-      warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: 'bootstrap' } };
+      if (!requestedRoot || remember) {
+        warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: 'bootstrap' } };
+      }
       return payload;
     };
 
@@ -330,6 +333,34 @@ function startSidecar(): void {
   app.page('/index.html', () => readIndex());
   app.api('/styles.css', () => new Response(readCss(), { contentType: 'text/css; charset=utf-8' }), 'GET');
   app.api('/app.js', () => new Response(readJs(), { contentType: 'application/javascript; charset=utf-8' }), 'GET');
+
+  // Raw binary download endpoint for files and zipped folders (supports remote Sidecar gateway).
+  const handleDownload = async (data: Record<string, unknown>) => {
+    try {
+      const dl = await prepareDownloadEntry(asString(data.root), asString(data.relPath));
+      const asciiName = dl.filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+      const utf8Name = encodeURIComponent(dl.filename);
+      return new Response(dl.data, {
+        contentType: dl.mimeType,
+        headers: {
+          'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
+          'Content-Length': String(dl.size),
+          'Cache-Control': 'no-store',
+          'X-FileTree-Filename': utf8Name,
+          'X-FileTree-Archive': dl.isArchive ? '1' : '0',
+        },
+      });
+    } catch (err) {
+      const payload = errPayload(err);
+      console.error(`[filetree] download error: ${String(payload.message)}`);
+      return new Response(JSON.stringify(payload), {
+        contentType: 'application/json; charset=utf-8',
+        status: 400,
+      });
+    }
+  };
+  app.api('/api/download', handleDownload, 'GET');
+  app.api('/api/download', handleDownload, 'POST');
 
   for (const [action, fn] of Object.entries(handlers)) {
     const wrapped = async (data: Record<string, unknown>) => {

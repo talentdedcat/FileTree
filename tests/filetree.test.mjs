@@ -44,8 +44,9 @@ function makeTempFixtureRepo() {
   fs.mkdirSync(path.join(repoDir, 'sub'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'sub', '.gitignore'), '*.tmp\n', 'utf8');
   fs.writeFileSync(path.join(repoDir, 'sub', 'keep.txt'), 'needle token alpha\n', 'utf8');
+  fs.writeFileSync(path.join(repoDir, 'sub', '中文笔记.txt'), 'unicode needle beta\n', 'utf8');
 
-  git(repoDir, ['add', '.gitignore', 'README.md', 'important.log', 'sub/.gitignore', 'sub/keep.txt']);
+  git(repoDir, ['add', '.gitignore', 'README.md', 'important.log', 'sub/.gitignore', 'sub/keep.txt', 'sub/中文笔记.txt']);
   git(repoDir, ['add', '-f', 'tracked.log']);
   git(repoDir, ['commit', '-q', '-m', 'init']);
 
@@ -279,6 +280,48 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.ok(contentSearch.structuredContent.contentMatches.some((m) => m.relPath === 'sub/keep.txt' && m.line === 1));
 
+  // Unicode / Chinese filename content search via git grep -z
+  const cjkSearch = await client.callTool({
+    name: 'app_search',
+    arguments: { root: repoDir, query: 'unicode needle', mode: 'content' },
+  });
+  assert.ok(
+    cjkSearch.structuredContent.contentMatches.some((m) => m.relPath === 'sub/中文笔记.txt' && m.line === 1),
+    'git grep -z must return unquoted UTF-8 CJK paths',
+  );
+
+  // 6b. MCP Download (binary file exact bytes + folder .zip archive + escape rejection)
+  const dlBin = await client.callTool({
+    name: 'app_download_entry',
+    arguments: { root: repoDir, relPath: 'sample.bin' },
+  });
+  assert.equal(dlBin.isError, undefined);
+  assert.equal(dlBin.structuredContent.filename, 'sample.bin');
+  assert.equal(dlBin.structuredContent.isArchive, false);
+  assert.deepEqual(
+    Buffer.from(dlBin.structuredContent.base64, 'base64'),
+    Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]),
+    'binary download must preserve exact raw bytes',
+  );
+
+  const dlFolder = await client.callTool({
+    name: 'app_download_entry',
+    arguments: { root: repoDir, relPath: 'sub' },
+  });
+  assert.equal(dlFolder.isError, undefined);
+  assert.equal(dlFolder.structuredContent.filename, 'sub.zip');
+  assert.equal(dlFolder.structuredContent.isArchive, true);
+  const mcpZipBuf = Buffer.from(dlFolder.structuredContent.base64, 'base64');
+  assert.equal(mcpZipBuf.readUInt32LE(0), 0x04034b50, 'folder download must start with valid ZIP local header');
+  assert.ok(mcpZipBuf.includes(Buffer.from('sub/keep.txt', 'utf8')));
+  assert.ok(mcpZipBuf.includes(Buffer.from('sub/中文笔记.txt', 'utf8')));
+
+  const dlEscape = await client.callTool({
+    name: 'app_download_entry',
+    arguments: { root: repoDir, relPath: '../../etc/passwd' },
+  });
+  assert.equal(dlEscape.isError, true);
+
   // 7. Preferences persistence (including code & folder themes)
   const prefRes = await client.callTool({
     name: 'app_save_prefs',
@@ -442,6 +485,37 @@ test('FileTree native Sidecar HTTP server serves UI, enforces auth, and executes
   const dl = await postApi('delete_entry', { root: repoDir, relPath: 'sidecar_note.md' });
   assert.equal(dl.data.deleted.deleted, true);
 
+  // Raw binary file download and folder .zip download over Sidecar GET /api/download
+  const dlFileRes = await fetch(
+    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('sample.bin')}`,
+  );
+  assert.equal(dlFileRes.status, 200);
+  assert.ok(dlFileRes.headers.get('content-disposition')?.includes('attachment'));
+  assert.equal(decodeURIComponent(dlFileRes.headers.get('x-filetree-filename') || ''), 'sample.bin');
+  const dlFileBytes = Buffer.from(await dlFileRes.arrayBuffer());
+  assert.deepEqual(dlFileBytes, Buffer.from([0x89, 0x00, 0x01, 0x02, 0x00, 0xff]));
+
+  const dlZipRes = await fetch(
+    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('sub')}`,
+  );
+  assert.equal(dlZipRes.status, 200);
+  assert.equal(dlZipRes.headers.get('x-filetree-archive'), '1');
+  assert.equal(decodeURIComponent(dlZipRes.headers.get('x-filetree-filename') || ''), 'sub.zip');
+  const zipBytes = Buffer.from(await dlZipRes.arrayBuffer());
+  assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'Sidecar folder download must produce a valid ZIP archive');
+  // Verify standard unzip/zipfile compatibility via Python stdlib if available
+  const zipCheckOut = execFileSync(
+    'python3',
+    ['-c', 'import io, sys, zipfile; z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print("\\n".join(sorted(z.namelist())))'],
+    { input: zipBytes, encoding: 'utf8' },
+  );
+  assert.ok(zipCheckOut.includes('sub/keep.txt') && zipCheckOut.includes('sub/中文笔记.txt'));
+
+  const dlBadRes = await fetch(
+    `${baseUrl}/api/download?root=${encodeURIComponent(repoDir)}&relPath=${encodeURIComponent('../../etc/passwd')}`,
+  );
+  assert.equal(dlBadRes.status, 400);
+
   console.log(`Sidecar HTTP bootstrap + gitignore completed in ${ms.toFixed(1)} ms`);
 });
 
@@ -484,6 +558,10 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.ok(hl.highlightLines('<!--\n<div>\n-->', '.html')[1].includes('tok-cmt'));
   assert.equal(hl.getLanguageDisplayName('.sv', 'top.sv'), 'SystemVerilog');
   assert.equal(hl.getLanguageDisplayName('.rs', 'lib.rs'), 'Rust');
+
+  // Markdown fenced code block language aliases (python, typescript, rust)
+  const mdPreview = hl.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
+  assert.ok(mdPreview.includes('tok-kw') && mdPreview.includes('tok-fn') && mdPreview.includes('tok-num'));
 
   // VS Code-style icons & CSS-tokenized folders
   const pyIcon = ic.fileIconHtml('app.py', '.py', 'file');

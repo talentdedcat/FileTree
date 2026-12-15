@@ -656,6 +656,15 @@ button, input, select, textarea {
 .icon-btn.pinned {
   color: var(--git-mod);
 }
+.icon-btn.attached {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 38%, transparent);
+}
+.ctx-item.active {
+  color: var(--success);
+  font-weight: 500;
+}
 .icon-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -989,34 +998,7 @@ button, input, select, textarea {
   color: var(--accent);
 }
 
-/* Crisp mini file-type badges */
-.file-badge {
-  font-family: var(--mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  border-radius: 3px;
-  height: 14px;
-  width: 16px;
-  border: 1px solid transparent;
-}
-.ft-ts { color: #2563eb; background: color-mix(in srgb, #2563eb 13%, transparent); }
-.ft-js { color: #ca8a04; background: color-mix(in srgb, #eab308 16%, transparent); }
-.ft-py { color: #0284c7; background: color-mix(in srgb, #0284c7 13%, transparent); }
-.ft-rs { color: #ea580c; background: color-mix(in srgb, #ea580c 14%, transparent); }
-.ft-go { color: #0891b2; background: color-mix(in srgb, #0891b2 14%, transparent); }
-.ft-c { color: #4f46e5; background: color-mix(in srgb, #4f46e5 14%, transparent); }
-.ft-hdl { color: #7c3aed; background: color-mix(in srgb, #7c3aed 14%, transparent); }
-.ft-md { color: #0d9488; background: color-mix(in srgb, #0d9488 14%, transparent); }
-.ft-json { color: #d97706; background: color-mix(in srgb, #d97706 14%, transparent); }
-.ft-cfg { color: #9333ea; background: color-mix(in srgb, #9333ea 13%, transparent); }
-.ft-web { color: #e11d48; background: color-mix(in srgb, #e11d48 13%, transparent); }
-.ft-css { color: #2563eb; background: color-mix(in srgb, #2563eb 13%, transparent); }
-.ft-sh { color: #16a34a; background: color-mix(in srgb, #16a34a 14%, transparent); }
-.ft-db { color: #0369a1; background: color-mix(in srgb, #0369a1 14%, transparent); }
-.ft-img { color: #db2777; background: color-mix(in srgb, #db2777 14%, transparent); }
-.ft-git { color: #f97316; background: color-mix(in srgb, #f97316 14%, transparent); }
-.ft-muted { color: var(--txt-2); background: var(--bg-3); }
+/* Symlink indicator overlay */
 
 .row-name {
   min-width: 0;

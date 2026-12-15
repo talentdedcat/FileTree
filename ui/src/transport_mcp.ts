@@ -9,8 +9,15 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
-import { pathToFileUri, type FileTreeTransport, type TransportHandlers } from './transport.js';
-import type { FileReadResult } from './types.js';
+import {
+  pathToFileUri,
+  triggerBrowserDownload,
+  type ChatAttachPayload,
+  type DownloadOptions,
+  type DownloadResult,
+  type FileTreeTransport,
+  type TransportHandlers,
+} from './transport.js';
 
 const ACTION_TO_TOOL: Record<string, string> = {
   bootstrap: 'app_bootstrap',
@@ -28,6 +35,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
   toggle_pin: 'app_toggle_pin',
+  download_entry: 'app_download_entry',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -37,10 +45,22 @@ function applyTheme(theme: string | undefined): void {
   }
 }
 
+function base64ToUint8Array(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export function createMcpTransport(): FileTreeTransport {
   const app = new App({ name: 'FileTree', version: '1.0.0' }, {});
   let canUpdateContext = false;
+  let canHostDownload = false;
   let receivedBootstrap = false;
+  const attachedFiles = new Map<string, { sig: string; label: string; body: string }>();
+  let attachedChangeCb: (() => void) | null = null;
 
   async function callTool<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T> {
     const toolName = ACTION_TO_TOOL[action] ?? `app_${action}`;
@@ -60,11 +80,30 @@ export function createMcpTransport(): FileTreeTransport {
     return sc as T;
   }
 
+  async function syncModelContext(): Promise<void> {
+    const content = [...attachedFiles.values()].map((item) => ({
+      type: 'text' as const,
+      text: item.body,
+      _meta: { 'com.google.antigravity/ui': { label: item.label } },
+    })) as unknown as Array<{ type: 'text'; text: string }>;
+    await app.updateModelContext({ content });
+  }
+
   return {
     mode: 'mcp',
 
     canAttachToChat(): boolean {
       return canUpdateContext;
+    },
+
+    canOpenNativeFile(): boolean {
+      // Conversation-bound MCP views can open workspace files in the right aux pane;
+      // global views have no aux pane (and also lack updateModelContext).
+      return canUpdateContext;
+    },
+
+    getAttachedPaths(): ReadonlySet<string> {
+      return new Set(attachedFiles.keys());
     },
 
     call: callTool,
@@ -84,19 +123,92 @@ export function createMcpTransport(): FileTreeTransport {
       }
     },
 
-    async attachFileToChat(file: FileReadResult): Promise<void> {
-      if (!canUpdateContext) return;
-      const snippet = (file.content ?? '').slice(0, 64_000);
-      const body = `File: ${file.absPath}\n\`\`\`\n${snippet}\n\`\`\``;
-      await app.updateModelContext({
-        content: [
-          {
-            type: 'text',
-            text: body,
-            _meta: { 'com.google.antigravity/ui': { label: file.relPath } },
-          } as unknown as { type: 'text'; text: string },
-        ],
-      });
+    async toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {
+      if (!canUpdateContext) return 'unsupported';
+      const hasSel = Boolean(payload.selection && payload.selection.trim());
+      const snippet = (hasSel ? payload.selection! : (payload.content ?? '')).slice(0, 64_000);
+      const rangeTag = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
+      const label = `${payload.relPath}${rangeTag}`;
+      const body = snippet
+        ? `File: ${payload.absPath}${payload.lineRange ? ` (lines ${payload.lineRange[0]}-${payload.lineRange[1]})` : ''}\n\`\`\`\n${snippet}\n\`\`\``
+        : `File: ${payload.absPath} (${payload.fileKind}, ${payload.size} bytes)`;
+      const sig = `${label}\0${body.length}\0${body.slice(0, 256)}`;
+
+      const existing = attachedFiles.get(payload.absPath);
+      if (existing) {
+        if (existing.sig !== sig) {
+          attachedFiles.set(payload.absPath, { sig, label, body });
+          await syncModelContext();
+          attachedChangeCb?.();
+          return 'updated';
+        }
+        attachedFiles.delete(payload.absPath);
+        await syncModelContext();
+        attachedChangeCb?.();
+        return 'detached';
+      }
+
+      attachedFiles.set(payload.absPath, { sig, label, body });
+      await syncModelContext();
+      attachedChangeCb?.();
+      return 'attached';
+    },
+
+    async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {
+      if (opts?.inlineContent !== undefined && opts.filename) {
+        const mimeType = opts.mimeType || 'text/plain; charset=utf-8';
+        if (canHostDownload) {
+          const res = await app.downloadFile({
+            contents: [
+              {
+                type: 'resource',
+                resource: {
+                  uri: `file:///${encodeURIComponent(opts.filename)}`,
+                  mimeType,
+                  text: opts.inlineContent,
+                },
+              },
+            ],
+          });
+          if (!res?.isError) return { filename: opts.filename, isArchive: false };
+        }
+        triggerBrowserDownload(new Blob([opts.inlineContent], { type: mimeType }), opts.filename);
+        return { filename: opts.filename, isArchive: false };
+      }
+
+      const res = await callTool<{
+        filename: string;
+        mimeType: string;
+        base64: string;
+        isArchive: boolean;
+      }>('download_entry', { root, relPath });
+
+      if (canHostDownload) {
+        try {
+          const hostRes = await app.downloadFile({
+            contents: [
+              {
+                type: 'resource',
+                resource: {
+                  uri: `file:///${encodeURIComponent(res.filename)}`,
+                  mimeType: res.mimeType,
+                  blob: res.base64,
+                },
+              },
+            ],
+          });
+          if (!hostRes?.isError) {
+            return { filename: res.filename, isArchive: res.isArchive };
+          }
+        } catch {
+          // Fall through to client Blob download if host rejects ui/download-file.
+        }
+      }
+
+      const bytes = base64ToUint8Array(res.base64);
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: res.mimeType });
+      triggerBrowserDownload(blob, res.filename);
+      return { filename: res.filename, isArchive: res.isArchive };
     },
 
     setTabTitle(): void {
@@ -104,6 +216,8 @@ export function createMcpTransport(): FileTreeTransport {
     },
 
     async connect(handlers: TransportHandlers): Promise<void> {
+      attachedChangeCb = handlers.onAttachedChange;
+
       app.ontoolinput = () => {
         if (!receivedBootstrap) handlers.onLoading();
       };
@@ -133,6 +247,7 @@ export function createMcpTransport(): FileTreeTransport {
 
       const caps = app.getHostCapabilities();
       canUpdateContext = Boolean(caps?.updateModelContext);
+      canHostDownload = Boolean(caps?.downloadFile);
       handlers.onCapabilitiesChange();
 
       // Self-bootstrap immediately if host did not deliver ontoolresult right away.

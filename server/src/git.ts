@@ -516,7 +516,7 @@ export async function gitGrepSearch(
   const relSub = path.relative(repoRoot, canonicalPath(workspaceRoot));
   if (relSub.startsWith('..') || path.isAbsolute(relSub)) return null;
 
-  const args = ['grep', '-n', '-I', '--no-color', '-F', '--max-count', '20'];
+  const args = ['grep', '-n', '-I', '--no-color', '-F', '-z', '--max-count', '20'];
   if (!caseSensitive) args.push('-i');
   args.push('-e', query, '--');
   if (relSub) args.push(toPosix(relSub));
@@ -529,14 +529,16 @@ export async function gitGrepSearch(
   const matches: Array<{ relPath: string; line: number; preview: string }> = [];
   for (const rawLine of res.stdout.split('\n')) {
     if (!rawLine) continue;
-    const firstColon = rawLine.indexOf(':');
-    if (firstColon <= 0) continue;
-    const secondColon = rawLine.indexOf(':', firstColon + 1);
-    if (secondColon <= firstColon) continue;
-    const repoPath = rawLine.slice(0, firstColon);
-    const lineNum = Number.parseInt(rawLine.slice(firstColon + 1, secondColon), 10);
+    // With `-z`, git grep separates filename, line number, and content with NUL bytes,
+    // avoiding both colon-in-filename ambiguity and C-quoting of UTF-8 / CJK paths.
+    const firstNul = rawLine.indexOf('\0');
+    if (firstNul <= 0) continue;
+    const secondNul = rawLine.indexOf('\0', firstNul + 1);
+    if (secondNul <= firstNul) continue;
+    const repoPath = rawLine.slice(0, firstNul);
+    const lineNum = Number.parseInt(rawLine.slice(firstNul + 1, secondNul), 10);
     if (!Number.isFinite(lineNum)) continue;
-    const preview = rawLine.slice(secondColon + 1).slice(0, 240);
+    const preview = rawLine.slice(secondNul + 1).slice(0, 240);
     const relPath = prefix ? (repoPath.startsWith(prefix) ? repoPath.slice(prefix.length) : repoPath) : repoPath;
     matches.push({ relPath, line: lineNum, preview });
     if (matches.length >= limit) break;

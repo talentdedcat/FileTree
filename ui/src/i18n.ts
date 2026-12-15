@@ -76,7 +76,10 @@ export interface Messages {
   copyPath: string;
   copyRelPath: string;
   openNativeTab: string;
+  downloadLocal: string;
+  downloadZip: string;
   attachToChat: string;
+  detachFromChat: string;
   rename: string;
   move: string;
   duplicate: string;
@@ -114,6 +117,10 @@ export interface Messages {
   toastDeleted: (relPath: string) => string;
   toastCopied: string;
   toastAttached: (name: string) => string;
+  toastAttachedUpdated: (name: string) => string;
+  toastDetached: (name: string) => string;
+  toastAttachUnsupported: string;
+  toastDownloaded: (name: string) => string;
   toastNativeUnsupported: string;
   statusItems: (count: number) => string;
   statusLines: (count: number) => string;
@@ -200,7 +207,10 @@ const ZH: Messages = {
   copyPath: '复制绝对路径',
   copyRelPath: '复制相对路径',
   openNativeTab: '在原生标签页打开',
+  downloadLocal: '下载到本地',
+  downloadZip: '打包下载 (.zip)',
   attachToChat: '附加到对话上下文',
+  detachFromChat: '从对话上下文移除',
   rename: '重命名',
   move: '移动到…',
   duplicate: '创建副本',
@@ -241,6 +251,10 @@ const ZH: Messages = {
   toastDeleted: (relPath) => `已删除 ${relPath}`,
   toastCopied: '已复制到剪贴板',
   toastAttached: (name) => `已将 ${name} 附加到下条对话上下文`,
+  toastAttachedUpdated: (name) => `已更新对话上下文中的 ${name}`,
+  toastDetached: (name) => `已从对话上下文移除 ${name}`,
+  toastAttachUnsupported: '当前视图未关联对话，已复制文件路径供引用',
+  toastDownloaded: (name) => `已开始下载 ${name}`,
   toastNativeUnsupported: '当前视图不支持原生标签页打开',
   statusItems: (count) => `${count} 项`,
   statusLines: (count) => `${count} 行`,
@@ -327,7 +341,10 @@ const EN: Messages = {
   copyPath: 'Copy full path',
   copyRelPath: 'Copy relative path',
   openNativeTab: 'Open in native tab',
+  downloadLocal: 'Download to local',
+  downloadZip: 'Download as .zip',
   attachToChat: 'Attach to chat context',
+  detachFromChat: 'Remove from chat context',
   rename: 'Rename',
   move: 'Move to…',
   duplicate: 'Duplicate',
@@ -368,6 +385,10 @@ const EN: Messages = {
   toastDeleted: (relPath) => `Deleted ${relPath}`,
   toastCopied: 'Copied to clipboard',
   toastAttached: (name) => `Attached ${name} to next chat message`,
+  toastAttachedUpdated: (name) => `Updated ${name} in chat context`,
+  toastDetached: (name) => `Removed ${name} from chat context`,
+  toastAttachUnsupported: 'No active conversation on this view — copied path instead',
+  toastDownloaded: (name) => `Downloading ${name}`,
   toastNativeUnsupported: 'Native tab open unavailable on this surface',
   statusItems: (count) => `${count} items`,
   statusLines: (count) => `${count} lines`,

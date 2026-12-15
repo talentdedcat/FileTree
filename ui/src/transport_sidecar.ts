@@ -7,8 +7,26 @@
  * Fires initial bootstrap immediately at t=0ms without waiting on workspace push.
  */
 
-import { fileUriToPath, pathToFileUri, type FileTreeTransport, type TransportHandlers } from './transport.js';
-import type { FileReadResult } from './types.js';
+import {
+  fileUriToPath,
+  pathToFileUri,
+  triggerBrowserDownload,
+  type ChatAttachPayload,
+  type DownloadOptions,
+  type DownloadResult,
+  type FileTreeTransport,
+  type TransportHandlers,
+} from './transport.js';
+
+interface ArtifactCommentRequest {
+  id?: string;
+  uri: string;
+  comment: string;
+  selection: string;
+  pageTitle: string;
+  sidecarViewLink?: string;
+  fallbackConversationId?: string;
+}
 
 interface SidecarBridge {
   conversationId?: string | null;
@@ -17,7 +35,10 @@ interface SidecarBridge {
   onWorkspaceChange?: (listener: (uris: string[]) => void) => () => void;
   ui?: {
     toggleAuxPane?: (req: Record<string, unknown>) => void;
-    addArtifactComment?: (req: Record<string, unknown>) => void;
+    addArtifactComment?: (req: ArtifactCommentRequest) => void;
+    replaceArtifactComment?: (req: ArtifactCommentRequest) => void;
+    removeArtifactComment?: (id: string) => void;
+    onArtifactCommentRemoved?: (listener: (id: string) => void) => () => void;
     setTabTitle?: (title: string | null) => void;
   };
 }
@@ -39,6 +60,7 @@ const READ_ACTIONS = new Set([
 ]);
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 function syncSidecarTheme(): void {
   const probe = document.createElement('span');
@@ -67,8 +89,35 @@ function buildQueryString(params: Record<string, unknown>): string {
   return s ? `?${s}` : '';
 }
 
+function buildCommentRequest(id: string, payload: ChatAttachPayload, conversationId?: string | null): ArtifactCommentRequest {
+  const hasSelection = Boolean(payload.selection && payload.selection.trim());
+  const rawSnippet = hasSelection
+    ? payload.selection!.slice(0, 16_000)
+    : (payload.content ?? '').slice(0, 16_000);
+  const selectionText = rawSnippet
+    ? rawSnippet.split('\n').slice(0, 160).join('\n')
+    : `[${payload.fileKind} file: ${payload.relPath} (${payload.size} bytes)]`;
+  const rangeTag = payload.lineRange ? `:${payload.lineRange[0]}-${payload.lineRange[1]}` : '';
+  const comment = payload.lineRange
+    ? `File context: ${payload.absPath} (lines ${payload.lineRange[0]}-${payload.lineRange[1]})`
+    : `File context: ${payload.absPath}`;
+
+  return {
+    id,
+    uri: pathToFileUri(payload.absPath),
+    pageTitle: `${payload.relPath}${rangeTag}`,
+    selection: selectionText,
+    comment,
+    sidecarViewLink: 'sidecar://filetree/explorer/',
+    ...(conversationId ? { fallbackConversationId: conversationId } : {}),
+  };
+}
+
 export function createSidecarTransport(): FileTreeTransport {
   const sidecar = () => window.sidecar;
+  const attachedByPath = new Map<string, { id: string; sig: string }>();
+  const pathByCommentId = new Map<string, string>();
+  let attachedChangeCb: (() => void) | null = null;
 
   async function requestJson<T>(action: string, params: Record<string, unknown>): Promise<T> {
     const isRead = READ_ACTIONS.has(action);
@@ -115,7 +164,15 @@ export function createSidecarTransport(): FileTreeTransport {
     mode: 'sidecar',
 
     canAttachToChat(): boolean {
-      return Boolean(sidecar()?.ui?.addArtifactComment);
+      return window.parent !== window && Boolean(sidecar()?.ui?.addArtifactComment);
+    },
+
+    canOpenNativeFile(): boolean {
+      return window.parent !== window && Boolean(sidecar()?.ui?.toggleAuxPane);
+    },
+
+    getAttachedPaths(): ReadonlySet<string> {
+      return new Set(attachedByPath.keys());
     },
 
     call<T = Record<string, unknown>>(action: string, params: Record<string, unknown>): Promise<T> {
@@ -123,23 +180,81 @@ export function createSidecarTransport(): FileTreeTransport {
     },
 
     async openNativeFile(absPath: string): Promise<boolean> {
+      if (window.parent === window) return false;
       const fn = sidecar()?.ui?.toggleAuxPane;
       if (!fn) return false;
       fn({ tabType: 'fileView', uri: pathToFileUri(absPath) });
       return true;
     },
 
-    async attachFileToChat(file: FileReadResult): Promise<void> {
-      const fn = sidecar()?.ui?.addArtifactComment;
-      if (!fn) return;
-      const snippet = (file.content ?? '').slice(0, 12_000);
-      fn({
-        uri: pathToFileUri(file.absPath),
-        pageTitle: file.relPath,
-        selection: snippet ? snippet.split('\n').slice(0, 60).join('\n') : undefined,
-        comment: `Referencing file ${file.relPath}`,
-        sidecarViewLink: 'sidecar://filetree/explorer/',
-      });
+    async toggleAttachToChat(payload: ChatAttachPayload): Promise<'attached' | 'updated' | 'detached' | 'unsupported'> {
+      const ui = sidecar()?.ui;
+      if (window.parent === window || !ui?.addArtifactComment) {
+        return 'unsupported';
+      }
+
+      const id = `filetree:${payload.absPath}`;
+      const req = buildCommentRequest(id, payload, sidecar()?.conversationId);
+      const sig = `${req.pageTitle}\0${req.selection.slice(0, 256)}\0${req.selection.length}`;
+      const existing = attachedByPath.get(payload.absPath);
+
+      if (existing) {
+        if (existing.sig !== sig && ui.replaceArtifactComment) {
+          ui.replaceArtifactComment(req);
+          attachedByPath.set(payload.absPath, { id, sig });
+          attachedChangeCb?.();
+          return 'updated';
+        }
+        if (ui.removeArtifactComment) {
+          ui.removeArtifactComment(existing.id);
+          attachedByPath.delete(payload.absPath);
+          pathByCommentId.delete(existing.id);
+          attachedChangeCb?.();
+          return 'detached';
+        }
+      }
+
+      ui.addArtifactComment(req);
+      attachedByPath.set(payload.absPath, { id, sig });
+      pathByCommentId.set(id, payload.absPath);
+      attachedChangeCb?.();
+      return 'attached';
+    },
+
+    async downloadEntry(root: string, relPath: string, opts?: DownloadOptions): Promise<DownloadResult> {
+      if (opts?.inlineContent !== undefined && opts.filename) {
+        const blob = new Blob([opts.inlineContent], { type: opts.mimeType || 'text/plain; charset=utf-8' });
+        triggerBrowserDownload(blob, opts.filename);
+        return { filename: opts.filename, isArchive: false };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+      try {
+        const fetcher = sidecar()?.fetch
+          ? sidecar()!.fetch!.bind(sidecar()!)
+          : (url: string, init?: RequestInit) => fetch(url, init);
+        const url = `/api/download${buildQueryString({ root, relPath })}`;
+        const res = await fetcher(url, { method: 'GET', signal: controller.signal });
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          throw new Error(String(errData.message || errData.error || `HTTP ${res.status}`));
+        }
+        const blob = await res.blob();
+        const headerName = res.headers.get('X-FileTree-Filename');
+        const fallbackName = relPath.split('/').filter(Boolean).pop() || root.split('/').filter(Boolean).pop() || 'download';
+        const filename = headerName ? decodeURIComponent(headerName) : fallbackName;
+        const isArchive = res.headers.get('X-FileTree-Archive') === '1' || filename.endsWith('.zip');
+        triggerBrowserDownload(blob, filename);
+        return { filename, isArchive };
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') {
+          throw new Error('Download timed out');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
     },
 
     setTabTitle(title: string | null): void {
@@ -147,11 +262,23 @@ export function createSidecarTransport(): FileTreeTransport {
     },
 
     async connect(handlers: TransportHandlers): Promise<void> {
+      attachedChangeCb = handlers.onAttachedChange;
       syncSidecarTheme();
       new MutationObserver(() => syncSidecarTheme()).observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['style'],
       });
+
+      // Keep local attached badges synchronized when the user sends or dismisses a chip in the composer.
+      sidecar()?.ui?.onArtifactCommentRemoved?.((removedId: string) => {
+        const absPath = pathByCommentId.get(removedId);
+        if (absPath) {
+          pathByCommentId.delete(removedId);
+          attachedByPath.delete(absPath);
+          handlers.onAttachedChange();
+        }
+      });
+
       handlers.onCapabilitiesChange();
 
       let lastPushedRoot = '';

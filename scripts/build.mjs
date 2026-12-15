@@ -3,7 +3,7 @@
  *
  * Produces:
  *   1. sidecars/explorer/main.mjs      (warm loopback Sidecar HTTP backend)
- *   2. sidecars/explorer/app.js        (zero-bloat Sidecar UI JS, ~35 KiB)
+ *   2. sidecars/explorer/app.js        (zero-bloat Sidecar classic IIFE UI)
  *   3. sidecars/explorer/styles.css    (minified Sidecar UI CSS)
  *   4. sidecars/explorer/index.html    (Sidecar HTML loading /preload.js)
  *   5. server/dist/server.mjs          (MCP App stdio server bundle)
