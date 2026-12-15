@@ -1304,10 +1304,12 @@ var VALID_CODE_THEMES = /* @__PURE__ */ new Set([
   "vscode"
 ]);
 var VALID_FOLDER_THEMES = /* @__PURE__ */ new Set(["semantic", "vibrant", "pastel", "nordic", "mono"]);
+var VALID_FOLDER_STYLES = /* @__PURE__ */ new Set(["material", "outline", "minimal"]);
 var DEFAULT_PREFS = {
   lang: "zh",
   codeTheme: "one",
   folderTheme: "semantic",
+  folderStyle: "material",
   ignoreMode: "dim",
   ignoreItalic: true,
   ignoreBlur: false,
@@ -1353,6 +1355,7 @@ function sanitizePrefs(raw, base = DEFAULT_PREFS) {
   const lang = raw.lang === "en" || raw.lang === "zh" ? raw.lang : base.lang;
   const codeTheme = typeof raw.codeTheme === "string" && VALID_CODE_THEMES.has(raw.codeTheme) ? raw.codeTheme : base.codeTheme;
   const folderTheme = typeof raw.folderTheme === "string" && VALID_FOLDER_THEMES.has(raw.folderTheme) ? raw.folderTheme : base.folderTheme;
+  const folderStyle = typeof raw.folderStyle === "string" && VALID_FOLDER_STYLES.has(raw.folderStyle) ? raw.folderStyle : base.folderStyle;
   const ignoreMode = raw.ignoreMode === "dim" || raw.ignoreMode === "hide" || raw.ignoreMode === "normal" ? raw.ignoreMode : base.ignoreMode;
   const sortBy = raw.sortBy === "name" || raw.sortBy === "mtime" || raw.sortBy === "size" ? raw.sortBy : base.sortBy;
   const sortDir = raw.sortDir === "asc" || raw.sortDir === "desc" ? raw.sortDir : base.sortDir;
@@ -1360,6 +1363,7 @@ function sanitizePrefs(raw, base = DEFAULT_PREFS) {
     lang,
     codeTheme,
     folderTheme,
+    folderStyle,
     ignoreMode,
     ignoreItalic: typeof raw.ignoreItalic === "boolean" ? raw.ignoreItalic : base.ignoreItalic,
     ignoreBlur: typeof raw.ignoreBlur === "boolean" ? raw.ignoreBlur : base.ignoreBlur,

@@ -63,17 +63,23 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 function syncSidecarTheme(): void {
-  const probe = document.createElement('span');
-  probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #f7f7f8)';
-  document.documentElement.appendChild(probe);
-  const c = getComputedStyle(probe).color;
-  probe.remove();
-  const nums = (c.match(/[\d.]+/g) || []).map(Number);
-  if (nums.length < 3) return;
-  const scale = c.startsWith('color(') ? 1 : 255;
-  const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const theme = lum < 0.5 ? 'dark' : 'light';
+  const hostBg = document.documentElement.style.getPropertyValue('--background').trim();
+  let theme: 'dark' | 'light';
+  if (!hostBg) {
+    theme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } else {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background)';
+    document.documentElement.appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    const nums = (c.match(/[\d.]+/g) || []).map(Number);
+    if (nums.length < 3) return;
+    const scale = c.startsWith('color(') ? 1 : 255;
+    const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    theme = lum < 0.5 ? 'dark' : 'light';
+  }
   if (document.documentElement.dataset.theme !== theme) {
     document.documentElement.dataset.theme = theme;
   }

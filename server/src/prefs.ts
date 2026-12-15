@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CodeTheme, FolderTheme, IgnoreMode, Lang, SortBy, SortDir, UserPrefs, WorkspaceItem } from './types.js';
+import type { CodeTheme, FolderStyle, FolderTheme, IgnoreMode, Lang, SortBy, SortDir, UserPrefs, WorkspaceItem } from './types.js';
 
 const MAX_RECENT_ROOTS = 10;
 
@@ -17,11 +17,13 @@ const VALID_CODE_THEMES = new Set<CodeTheme>([
   'one', 'catppuccin', 'github', 'tokyo', 'dracula', 'nord', 'solarized', 'gruvbox', 'rosepine', 'vscode',
 ]);
 const VALID_FOLDER_THEMES = new Set<FolderTheme>(['semantic', 'vibrant', 'pastel', 'nordic', 'mono']);
+const VALID_FOLDER_STYLES = new Set<FolderStyle>(['material', 'outline', 'minimal']);
 
 export const DEFAULT_PREFS: UserPrefs = {
   lang: 'zh',
   codeTheme: 'one',
   folderTheme: 'semantic',
+  folderStyle: 'material',
   ignoreMode: 'dim',
   ignoreItalic: true,
   ignoreBlur: false,
@@ -77,6 +79,10 @@ export function sanitizePrefs(raw: Record<string, unknown> | null | undefined, b
     typeof raw.folderTheme === 'string' && VALID_FOLDER_THEMES.has(raw.folderTheme as FolderTheme)
       ? (raw.folderTheme as FolderTheme)
       : base.folderTheme;
+  const folderStyle: FolderStyle =
+    typeof raw.folderStyle === 'string' && VALID_FOLDER_STYLES.has(raw.folderStyle as FolderStyle)
+      ? (raw.folderStyle as FolderStyle)
+      : base.folderStyle;
   const ignoreMode: IgnoreMode =
     raw.ignoreMode === 'dim' || raw.ignoreMode === 'hide' || raw.ignoreMode === 'normal'
       ? raw.ignoreMode
@@ -89,6 +95,7 @@ export function sanitizePrefs(raw: Record<string, unknown> | null | undefined, b
     lang,
     codeTheme,
     folderTheme,
+    folderStyle,
     ignoreMode,
     ignoreItalic: typeof raw.ignoreItalic === 'boolean' ? raw.ignoreItalic : base.ignoreItalic,
     ignoreBlur: typeof raw.ignoreBlur === 'boolean' ? raw.ignoreBlur : base.ignoreBlur,

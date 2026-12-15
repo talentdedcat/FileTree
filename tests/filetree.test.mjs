@@ -322,16 +322,17 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(dlEscape.isError, true);
 
-  // 7. Preferences persistence (including code & folder themes)
+  // 7. Preferences persistence (including code & folder themes + folder icon style)
   const prefRes = await client.callTool({
     name: 'app_save_prefs',
-    arguments: { ignoreBlur: true, ignoreOpacity: 0.38, lang: 'en', codeTheme: 'rosepine', folderTheme: 'pastel' },
+    arguments: { ignoreBlur: true, ignoreOpacity: 0.38, lang: 'en', codeTheme: 'rosepine', folderTheme: 'pastel', folderStyle: 'outline' },
   });
   assert.equal(prefRes.structuredContent.prefs.ignoreBlur, true);
   assert.equal(prefRes.structuredContent.prefs.ignoreOpacity, 0.38);
   assert.equal(prefRes.structuredContent.prefs.lang, 'en');
   assert.equal(prefRes.structuredContent.prefs.codeTheme, 'rosepine');
   assert.equal(prefRes.structuredContent.prefs.folderTheme, 'pastel');
+  assert.equal(prefRes.structuredContent.prefs.folderStyle, 'outline');
 
   // 8. Performance smoke check on a synthetic 200-entry repo (zero machine-local paths)
   const perfDir = path.join(base, 'perf-repo');
@@ -563,11 +564,13 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   const mdPreview = hl.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
   assert.ok(mdPreview.includes('tok-kw') && mdPreview.includes('tok-fn') && mdPreview.includes('tok-num'));
 
-  // VS Code-style icons & CSS-tokenized folders
+  // VS Code-style icons & CSS-tokenized folders (Material badges, outline, minimal)
   const pyIcon = ic.fileIconHtml('app.py', '.py', 'file');
   assert.ok(pyIcon.includes('#3776AB') && pyIcon.includes('#FFD43B'));
-  const pycacheDir = ic.fileIconHtml('__pycache__', '', 'dir', false);
+  const pycacheDir = ic.fileIconHtml('__pycache__', '', 'dir', false, undefined, 'material');
   assert.ok(pycacheDir.includes('fd-py') && pycacheDir.includes('folder-mini-emblem'));
-  const srcDir = ic.fileIconHtml('src', '', 'dir', true);
-  assert.ok(srcDir.includes('fd-src'));
+  const srcDir = ic.fileIconHtml('src', '', 'dir', true, undefined, 'material');
+  assert.ok(srcDir.includes('fd-src') && srcDir.includes('folder-mini-emblem'));
+  const srcOutline = ic.fileIconHtml('src', '', 'dir', false, undefined, 'outline');
+  assert.ok(srcOutline.includes('fs-outline') && !srcOutline.includes('folder-mini-emblem'));
 });

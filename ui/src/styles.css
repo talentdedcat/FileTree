@@ -1,68 +1,86 @@
 :root {
   color-scheme: light dark;
-  --bg-1: var(--color-background-primary, var(--card, var(--background, #ffffff)));
-  --bg-2: var(--color-background-secondary, var(--background, #f6f8fa));
-  --bg-3: var(--color-background-tertiary, var(--muted, var(--secondary, #eef1f5)));
-  --txt-1: var(--color-text-primary, var(--foreground, #1f2328));
-  --txt-2: var(--color-text-secondary, var(--muted-foreground, var(--secondary-foreground, #59636e)));
-  --txt-3: var(--color-text-tertiary, var(--placeholder, var(--muted-foreground, #818b98)));
-  --bd-1: var(--color-border-primary, var(--card-border, var(--border, #d0d7de)));
-  --bd-2: var(--color-border-secondary, var(--border, #e5e9ef));
-  --accent: var(--color-ring-info, var(--primary, #2563eb));
-  --accent-bg: var(--color-background-info, var(--primary, #2563eb));
-  --accent-fg: var(--color-text-inverse, var(--primary-foreground, #ffffff));
-  --danger: var(--color-text-danger, var(--error, #cf222e));
-  --danger-bg: var(--color-background-danger, #fee2e2);
-  --success: var(--color-text-success, #1a7f37);
-  --success-bg: var(--color-background-success, #dcfce7);
-  --warn: var(--color-text-warning, #9a6700);
-  --warn-bg: var(--color-background-warning, #fef3c7);
-  --mono: var(--editor-font-family, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace);
-  --ignore-opacity: 0.46;
+  /* Default Light Theme: One Pro / Cursor Modern Light */
+  --bg-1: #ffffff;
+  --bg-2: #f5f6f9;
+  --bg-3: #e9ecf2;
+  --txt-1: #1e222a;
+  --txt-2: #596373;
+  --txt-3: #8a94a6;
+  --bd-1: #d5dbe5;
+  --bd-2: #e5e9f0;
+  --accent: #2563eb;
+  --accent-bg: #2563eb;
+  --accent-fg: #ffffff;
+  --danger: #d9303e;
+  --danger-bg: #fee2e2;
+  --success: #16803c;
+  --success-bg: #dcfce7;
+  --warn: #a16207;
+  --warn-bg: #fef3c7;
+  --mono: var(--editor-font-family, "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace);
+  --ignore-opacity: 0.44;
   --code-font-size: 12.5px;
   --code-line-height: 20px;
-  --tree-width: 280px;
+  --tree-width: 276px;
   --code-bg: var(--bg-1);
-  --gutter-bg: color-mix(in srgb, var(--bg-2) 65%, var(--bg-1));
+  --gutter-bg: color-mix(in srgb, var(--bg-2) 55%, var(--bg-1));
   --active-line-bg: color-mix(in srgb, var(--accent) 6.5%, transparent);
 
-  /* Default Light Syntax Palette: One Pro Light (clean, balanced, low-glare) */
+  /* One Pro Light Syntax */
   --tok-kw: #a626a4;
-  --tok-fn: #3b72e6;
-  --tok-str: #489647;
+  --tok-fn: #386ce8;
+  --tok-str: #3d8b40;
   --tok-num: #986801;
-  --tok-const: #b5651d;
-  --tok-cmt: #7a848e;
-  --tok-type: #b87a00;
+  --tok-const: #b55d1c;
+  --tok-cmt: #8b94a3;
+  --tok-type: #b57700;
   --tok-dec: #0184bc;
   --tok-key: #d14d41;
   --tok-op: #0184bc;
 
-  /* Refined Git status hues (Light) */
+  /* Refined VS Code Git status hues (Light) */
   --git-mod: #b87314;
   --git-add: #2a8a4c;
   --git-del: #cf3d45;
   --git-ren: #2580b3;
   --git-con: #c22e55;
-  --git-unt: #238e6d;
+  --git-unt: #1d8a68;
 }
 
-/* Default Dark Syntax Palette: One Dark Pro / Cursor Modern */
+/* Default Dark Theme: One Dark Pro / Cursor Modern Dark */
 :root[data-theme="dark"] {
-  --code-bg: color-mix(in srgb, var(--bg-1) 92%, #0d1016);
-  --gutter-bg: color-mix(in srgb, var(--bg-2) 72%, var(--code-bg));
-  --active-line-bg: color-mix(in srgb, var(--accent) 9%, transparent);
+  --bg-1: #23272e;
+  --bg-2: #1c1f25;
+  --bg-3: #2c313c;
+  --txt-1: #d7dae0;
+  --txt-2: #929aa8;
+  --txt-3: #636d7f;
+  --bd-1: #353b48;
+  --bd-2: #2a2f3a;
+  --accent: #528bff;
+  --accent-bg: #3b76f6;
+  --accent-fg: #ffffff;
+  --danger: #f07178;
+  --danger-bg: #3a1f24;
+  --success: #73c991;
+  --success-bg: #1c3326;
+  --warn: #e5c07b;
+  --warn-bg: #362e1e;
+  --code-bg: #23272e;
+  --gutter-bg: #1e2228;
+  --active-line-bg: color-mix(in srgb, var(--accent) 10%, transparent);
   --tok-kw: #c678dd;
   --tok-fn: #61afef;
   --tok-str: #98c379;
   --tok-num: #d19a66;
   --tok-const: #d19a66;
-  --tok-cmt: #758496;
+  --tok-cmt: #6c788b;
   --tok-type: #e5c07b;
   --tok-dec: #56b6c2;
   --tok-key: #e06c75;
   --tok-op: #56b6c2;
-  --git-mod: #e5b567;
+  --git-mod: #e2c08d;
   --git-add: #73c991;
   --git-del: #e06c75;
   --git-ren: #61afef;
@@ -72,28 +90,31 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg-1: var(--color-background-primary, var(--card, #151820));
-    --bg-2: var(--color-background-secondary, var(--background, #1b1f29));
-    --bg-3: var(--color-background-tertiary, var(--muted, #252b38));
-    --txt-1: var(--color-text-primary, var(--foreground, #dcdfe4));
-    --txt-2: var(--color-text-secondary, var(--muted-foreground, #9aa4b2));
-    --txt-3: var(--color-text-tertiary, var(--placeholder, #727d8d));
-    --bd-1: var(--color-border-primary, var(--card-border, #323948));
-    --bd-2: var(--color-border-secondary, var(--border, #262c38));
-    --code-bg: color-mix(in srgb, var(--bg-1) 92%, #0d1016);
-    --gutter-bg: color-mix(in srgb, var(--bg-2) 72%, var(--code-bg));
-    --active-line-bg: color-mix(in srgb, var(--accent) 9%, transparent);
+    --bg-1: #23272e;
+    --bg-2: #1c1f25;
+    --bg-3: #2c313c;
+    --txt-1: #d7dae0;
+    --txt-2: #929aa8;
+    --txt-3: #636d7f;
+    --bd-1: #353b48;
+    --bd-2: #2a2f3a;
+    --accent: #528bff;
+    --accent-bg: #3b76f6;
+    --accent-fg: #ffffff;
+    --code-bg: #23272e;
+    --gutter-bg: #1e2228;
+    --active-line-bg: color-mix(in srgb, var(--accent) 10%, transparent);
     --tok-kw: #c678dd;
     --tok-fn: #61afef;
     --tok-str: #98c379;
     --tok-num: #d19a66;
     --tok-const: #d19a66;
-    --tok-cmt: #758496;
+    --tok-cmt: #6c788b;
     --tok-type: #e5c07b;
     --tok-dec: #56b6c2;
     --tok-key: #e06c75;
     --tok-op: #56b6c2;
-    --git-mod: #e5b567;
+    --git-mod: #e2c08d;
     --git-add: #73c991;
     --git-del: #e06c75;
     --git-ren: #61afef;
@@ -102,20 +123,45 @@
   }
 }
 
-/* Optional Curated Code Theme: Catppuccin (Latte / Mocha) */
+/* Catppuccin (Latte Light / Mocha Dark) */
 :root[data-code-theme="catppuccin"] {
+  --bg-1: #eff1f5;
+  --bg-2: #e6e9ef;
+  --bg-3: #dce0e8;
+  --txt-1: #4c4f69;
+  --txt-2: #6c6f85;
+  --txt-3: #8c8fa1;
+  --bd-1: #bcc0cc;
+  --bd-2: #ccd0da;
+  --accent: #1e66f5;
+  --accent-bg: #1e66f5;
+  --code-bg: #eff1f5;
+  --gutter-bg: #e8ebf1;
   --tok-kw: #8839ef;
   --tok-fn: #1e66f5;
   --tok-str: #40a02b;
   --tok-num: #fe640b;
   --tok-const: #df8e1d;
   --tok-cmt: #7c7f93;
-  --tok-type: #d28700;
+  --tok-type: #df8e1d;
   --tok-dec: #ea76cb;
   --tok-key: #179299;
   --tok-op: #04a5e5;
 }
 :root[data-theme="dark"][data-code-theme="catppuccin"] {
+  --bg-1: #1e1e2e;
+  --bg-2: #181825;
+  --bg-3: #2a2b3d;
+  --txt-1: #cdd6f4;
+  --txt-2: #a6adc8;
+  --txt-3: #6c7086;
+  --bd-1: #3b3d52;
+  --bd-2: #292a3b;
+  --accent: #89b4fa;
+  --accent-bg: #74a8fc;
+  --accent-fg: #11111b;
+  --code-bg: #1e1e2e;
+  --gutter-bg: #191927;
   --tok-kw: #cba6f7;
   --tok-fn: #89b4fa;
   --tok-str: #a6e3a1;
@@ -128,8 +174,20 @@
   --tok-op: #89dceb;
 }
 
-/* Optional Curated Code Theme: GitHub Modern */
+/* GitHub Modern (GitHub Light / Dark Default) */
 :root[data-code-theme="github"] {
+  --bg-1: #ffffff;
+  --bg-2: #f6f8fa;
+  --bg-3: #eaeef2;
+  --txt-1: #1f2328;
+  --txt-2: #59636e;
+  --txt-3: #818b98;
+  --bd-1: #d0d7de;
+  --bd-2: #e1e6ec;
+  --accent: #0969da;
+  --accent-bg: #0969da;
+  --code-bg: #ffffff;
+  --gutter-bg: #f6f8fa;
   --tok-kw: #cf222e;
   --tok-fn: #8250df;
   --tok-str: #0a3069;
@@ -142,6 +200,19 @@
   --tok-op: #cf222e;
 }
 :root[data-theme="dark"][data-code-theme="github"] {
+  --bg-1: #0d1117;
+  --bg-2: #070a0f;
+  --bg-3: #161b22;
+  --txt-1: #e6edf3;
+  --txt-2: #8d96a0;
+  --txt-3: #636e7b;
+  --bd-1: #30363d;
+  --bd-2: #21262d;
+  --accent: #58a6ff;
+  --accent-bg: #1f6feb;
+  --accent-fg: #ffffff;
+  --code-bg: #0d1117;
+  --gutter-bg: #0a0e14;
   --tok-kw: #ff7b72;
   --tok-fn: #d2a8ff;
   --tok-str: #a5d6ff;
@@ -154,8 +225,20 @@
   --tok-op: #ff7b72;
 }
 
-/* Optional Curated Code Theme: Tokyo Night */
+/* Tokyo Night (Day Light / Storm Dark) */
 :root[data-code-theme="tokyo"] {
+  --bg-1: #f4f5f9;
+  --bg-2: #e9ebf2;
+  --bg-3: #dcdfeb;
+  --txt-1: #343b58;
+  --txt-2: #6172b0;
+  --txt-3: #8990b3;
+  --bd-1: #c4c8da;
+  --bd-2: #d5d9e6;
+  --accent: #2e7de9;
+  --accent-bg: #2e7de9;
+  --code-bg: #f4f5f9;
+  --gutter-bg: #edeff5;
   --tok-kw: #7847bd;
   --tok-fn: #2e7de9;
   --tok-str: #587539;
@@ -168,20 +251,96 @@
   --tok-op: #006a83;
 }
 :root[data-theme="dark"][data-code-theme="tokyo"] {
+  --bg-1: #1a1b26;
+  --bg-2: #16161e;
+  --bg-3: #24283b;
+  --txt-1: #c0caf5;
+  --txt-2: #9aa5ce;
+  --txt-3: #565f89;
+  --bd-1: #333954;
+  --bd-2: #24283b;
+  --accent: #7aa2f7;
+  --accent-bg: #5a87eb;
+  --accent-fg: #ffffff;
+  --code-bg: #1a1b26;
+  --gutter-bg: #161722;
   --tok-kw: #bb9af7;
   --tok-fn: #7aa2f7;
   --tok-str: #9ece6a;
   --tok-num: #ff9e64;
   --tok-const: #ff9e64;
-  --tok-cmt: #737aa2;
+  --tok-cmt: #66709a;
   --tok-type: #2ac3de;
   --tok-dec: #f7768e;
   --tok-key: #73daca;
   --tok-op: #89ddff;
 }
 
-/* Dracula / Alucard */
+/* VS Code Modern (Light+ / Dark+) */
+:root[data-code-theme="vscode"] {
+  --bg-1: #ffffff;
+  --bg-2: #f8f8f8;
+  --bg-3: #ebebeb;
+  --txt-1: #1f1f1f;
+  --txt-2: #616161;
+  --txt-3: #8c8c8c;
+  --bd-1: #d4d4d4;
+  --bd-2: #e5e5e5;
+  --accent: #005fb8;
+  --accent-bg: #005fb8;
+  --code-bg: #ffffff;
+  --gutter-bg: #f8f8f8;
+  --tok-kw: #af00db;
+  --tok-fn: #795e26;
+  --tok-str: #a31515;
+  --tok-num: #098658;
+  --tok-const: #0000ff;
+  --tok-cmt: #008000;
+  --tok-type: #267f99;
+  --tok-dec: #795e26;
+  --tok-key: #0451a5;
+  --tok-op: #1f1f1f;
+}
+:root[data-theme="dark"][data-code-theme="vscode"] {
+  --bg-1: #1f1f1f;
+  --bg-2: #181818;
+  --bg-3: #2a2d2e;
+  --txt-1: #cccccc;
+  --txt-2: #9d9d9d;
+  --txt-3: #6e7681;
+  --bd-1: #3c3c3c;
+  --bd-2: #2b2b2b;
+  --accent: #0078d4;
+  --accent-bg: #0078d4;
+  --accent-fg: #ffffff;
+  --code-bg: #1f1f1f;
+  --gutter-bg: #1a1a1a;
+  --tok-kw: #c586c0;
+  --tok-fn: #dcdcaa;
+  --tok-str: #ce9178;
+  --tok-num: #b5cea8;
+  --tok-const: #569cd6;
+  --tok-cmt: #6a9955;
+  --tok-type: #4ec9b0;
+  --tok-dec: #dcdcaa;
+  --tok-key: #9cdcfe;
+  --tok-op: #d4d4d4;
+}
+
+/* Dracula (Alucard Light / Classic Dark) */
 :root[data-code-theme="dracula"] {
+  --bg-1: #f9f8f4;
+  --bg-2: #f0efe8;
+  --bg-3: #e5e3d8;
+  --txt-1: #282a36;
+  --txt-2: #5b5e71;
+  --txt-3: #838699;
+  --bd-1: #d0cec2;
+  --bd-2: #e2e0d6;
+  --accent: #644ac9;
+  --accent-bg: #644ac9;
+  --code-bg: #f9f8f4;
+  --gutter-bg: #f2f1ea;
   --tok-kw: #a3144d;
   --tok-fn: #14710a;
   --tok-str: #846e15;
@@ -194,6 +353,19 @@
   --tok-op: #a3144d;
 }
 :root[data-theme="dark"][data-code-theme="dracula"] {
+  --bg-1: #282a36;
+  --bg-2: #21222c;
+  --bg-3: #343746;
+  --txt-1: #f8f8f2;
+  --txt-2: #b4b9d1;
+  --txt-3: #6272a4;
+  --bd-1: #44475a;
+  --bd-2: #313444;
+  --accent: #bd93f9;
+  --accent-bg: #9b6ef3;
+  --accent-fg: #ffffff;
+  --code-bg: #282a36;
+  --gutter-bg: #232530;
   --tok-kw: #ff79c6;
   --tok-fn: #50fa7b;
   --tok-str: #f1fa8c;
@@ -206,8 +378,20 @@
   --tok-op: #ff79c6;
 }
 
-/* Nord (Snow Storm / Polar Night) */
+/* Nord (Snow Storm Light / Polar Night Dark) */
 :root[data-code-theme="nord"] {
+  --bg-1: #eceff4;
+  --bg-2: #e5e9f0;
+  --bg-3: #d8dee9;
+  --txt-1: #2e3440;
+  --txt-2: #4c566a;
+  --txt-3: #7b88a1;
+  --bd-1: #c5cedc;
+  --bd-2: #d8dee9;
+  --accent: #5e81ac;
+  --accent-bg: #5e81ac;
+  --code-bg: #eceff4;
+  --gutter-bg: #e6eaf1;
   --tok-kw: #5e81ac;
   --tok-fn: #3b6ea5;
   --tok-str: #4f7a42;
@@ -220,6 +404,19 @@
   --tok-op: #5e81ac;
 }
 :root[data-theme="dark"][data-code-theme="nord"] {
+  --bg-1: #2e3440;
+  --bg-2: #272c36;
+  --bg-3: #3b4252;
+  --txt-1: #eceff4;
+  --txt-2: #aeb8c9;
+  --txt-3: #6e7b91;
+  --bd-1: #434c5e;
+  --bd-2: #353c4a;
+  --accent: #88c0d0;
+  --accent-bg: #5e81ac;
+  --accent-fg: #ffffff;
+  --code-bg: #2e3440;
+  --gutter-bg: #292f3a;
   --tok-kw: #81a1c1;
   --tok-fn: #88c0d0;
   --tok-str: #a3be8c;
@@ -234,32 +431,69 @@
 
 /* Solarized (Light / Dark) */
 :root[data-code-theme="solarized"] {
+  --bg-1: #fdf6e3;
+  --bg-2: #f3ecd9;
+  --bg-3: #e8e0ca;
+  --txt-1: #586e75;
+  --txt-2: #657b83;
+  --txt-3: #93a1a1;
+  --bd-1: #d9d1bc;
+  --bd-2: #e7e0cc;
+  --accent: #268bd2;
+  --accent-bg: #268bd2;
+  --code-bg: #fdf6e3;
+  --gutter-bg: #f6efd9;
   --tok-kw: #859900;
   --tok-fn: #268bd2;
   --tok-str: #2aa198;
   --tok-num: #d33682;
   --tok-const: #cb4b16;
-  --tok-cmt: #839496;
+  --tok-cmt: #93a1a1;
   --tok-type: #b58900;
   --tok-dec: #6c71c4;
   --tok-key: #268bd2;
   --tok-op: #859900;
 }
 :root[data-theme="dark"][data-code-theme="solarized"] {
+  --bg-1: #002b36;
+  --bg-2: #00212b;
+  --bg-3: #073642;
+  --txt-1: #93a1a1;
+  --txt-2: #839496;
+  --txt-3: #586e75;
+  --bd-1: #164755;
+  --bd-2: #0a3845;
+  --accent: #268bd2;
+  --accent-bg: #268bd2;
+  --accent-fg: #ffffff;
+  --code-bg: #002b36;
+  --gutter-bg: #00242e;
   --tok-kw: #98b000;
   --tok-fn: #3aa0e8;
   --tok-str: #2ec4b6;
   --tok-num: #e34a94;
   --tok-const: #df602c;
-  --tok-cmt: #657b83;
+  --tok-cmt: #586e75;
   --tok-type: #d0a000;
   --tok-dec: #878cd9;
   --tok-key: #3aa0e8;
   --tok-op: #98b000;
 }
 
-/* Gruvbox (Warm Light / Dark) */
+/* Gruvbox Material (Warm Light / Dark) */
 :root[data-code-theme="gruvbox"] {
+  --bg-1: #fbf1c7;
+  --bg-2: #f2e5bc;
+  --bg-3: #e7d7ad;
+  --txt-1: #3c3836;
+  --txt-2: #665c54;
+  --txt-3: #928374;
+  --bd-1: #d5c4a1;
+  --bd-2: #e5d5b0;
+  --accent: #af3a03;
+  --accent-bg: #af3a03;
+  --code-bg: #fbf1c7;
+  --gutter-bg: #f4e8bf;
   --tok-kw: #9d0006;
   --tok-fn: #427b58;
   --tok-str: #79740e;
@@ -272,6 +506,19 @@
   --tok-op: #af3a03;
 }
 :root[data-theme="dark"][data-code-theme="gruvbox"] {
+  --bg-1: #282828;
+  --bg-2: #1f1f1f;
+  --bg-3: #363331;
+  --txt-1: #ebdbb2;
+  --txt-2: #bdae93;
+  --txt-3: #7c6f64;
+  --bd-1: #47413d;
+  --bd-2: #34302d;
+  --accent: #fe8019;
+  --accent-bg: #d65d0e;
+  --accent-fg: #ffffff;
+  --code-bg: #282828;
+  --gutter-bg: #222222;
   --tok-kw: #fb4934;
   --tok-fn: #8ec07c;
   --tok-str: #b8bb26;
@@ -284,8 +531,20 @@
   --tok-op: #fe8019;
 }
 
-/* Rosé Pine (Dawn / Moon) */
+/* Rosé Pine (Dawn Light / Moon Dark) */
 :root[data-code-theme="rosepine"] {
+  --bg-1: #faf4ed;
+  --bg-2: #f2e9e1;
+  --bg-3: #e8ded5;
+  --txt-1: #575279;
+  --txt-2: #797593;
+  --txt-3: #9893a5;
+  --bd-1: #dfdad9;
+  --bd-2: #ebe2da;
+  --accent: #286983;
+  --accent-bg: #286983;
+  --code-bg: #faf4ed;
+  --gutter-bg: #f5ece3;
   --tok-kw: #286983;
   --tok-fn: #b4637a;
   --tok-str: #ea9d34;
@@ -298,6 +557,19 @@
   --tok-op: #286983;
 }
 :root[data-theme="dark"][data-code-theme="rosepine"] {
+  --bg-1: #232136;
+  --bg-2: #1c1a2c;
+  --bg-3: #2e2b45;
+  --txt-1: #e0def4;
+  --txt-2: #a8a4c4;
+  --txt-3: #6e6a86;
+  --bd-1: #3e3a59;
+  --bd-2: #2d2a42;
+  --accent: #c4a7e7;
+  --accent-bg: #907aa9;
+  --accent-fg: #ffffff;
+  --code-bg: #232136;
+  --gutter-bg: #1e1c30;
   --tok-kw: #3e8fb0;
   --tok-fn: #ea9a97;
   --tok-str: #f6c177;
@@ -310,51 +582,43 @@
   --tok-op: #3e8fb0;
 }
 
-/* VS Code Classic (Light+ / Dark+) */
-:root[data-code-theme="vscode"] {
-  --tok-kw: #af00db;
-  --tok-fn: #795e26;
-  --tok-str: #a31515;
-  --tok-num: #098658;
-  --tok-const: #0000ff;
-  --tok-cmt: #008000;
-  --tok-type: #267f99;
-  --tok-dec: #795e26;
-  --tok-key: #0451a5;
-  --tok-op: #000000;
-}
-:root[data-theme="dark"][data-code-theme="vscode"] {
-  --tok-kw: #c586c0;
-  --tok-fn: #dcdcaa;
-  --tok-str: #ce9178;
-  --tok-num: #b5cea8;
-  --tok-const: #569cd6;
-  --tok-cmt: #6a9955;
-  --tok-type: #4ec9b0;
-  --tok-dec: #dcdcaa;
-  --tok-key: #9cdcfe;
-  --tok-op: #d4d4d4;
-}
-
-/* Folder Color Palettes (5 switchable styles) */
+/* Curated VS Code Extension Folder Palettes (5 switchable palettes) */
+/* 1. Material Icon Theme (default — cohesive balanced tones) */
 :root {
-  --fd-default: #6f95c9;
-  --fd-src: #52ad7a;
-  --fd-test: #44a8a0;
-  --fd-doc: #5b9ad6;
-  --fd-script: #d4954e;
-  --fd-asset: #ce788b;
-  --fd-ui: #9282d4;
-  --fd-server: #618cd1;
-  --fd-build: #bf8854;
-  --fd-pkg: #7aa365;
-  --fd-py: #5a95c4;
-  --fd-git: #cf6855;
-  --fd-cfg: #8a84ce;
-  --fd-run: #7688cf;
+  --fd-default: #78909c;
+  --fd-src: #4caf50;
+  --fd-test: #26a69a;
+  --fd-doc: #42a5f5;
+  --fd-script: #ffa726;
+  --fd-asset: #ec407a;
+  --fd-ui: #7e57c2;
+  --fd-server: #5c6bc0;
+  --fd-build: #ff7043;
+  --fd-pkg: #8bc34a;
+  --fd-py: #3f8ec4;
+  --fd-git: #ef5350;
+  --fd-cfg: #7986cb;
+  --fd-run: #29b6f6;
 }
+:root[data-theme="dark"] {
+  --fd-default: #8fa3b3;
+  --fd-src: #66bb6a;
+  --fd-test: #4db6ac;
+  --fd-doc: #64b5f6;
+  --fd-script: #ffb74d;
+  --fd-asset: #f06292;
+  --fd-ui: #9575cd;
+  --fd-server: #7986cb;
+  --fd-build: #ff8a65;
+  --fd-pkg: #9ccc65;
+  --fd-py: #5ca8dc;
+  --fd-git: #e57373;
+  --fd-cfg: #9fa8da;
+  --fd-run: #4fc3f7;
+}
+/* 2. Tokyo Vivid */
 :root[data-folder-theme="vibrant"] {
-  --fd-default: #4b9cf5;
+  --fd-default: #5b9cf6;
   --fd-src: #22c55e;
   --fd-test: #14b8a6;
   --fd-doc: #38bdf8;
@@ -362,13 +626,14 @@
   --fd-asset: #ec4899;
   --fd-ui: #8b5cf6;
   --fd-server: #3b82f6;
-  --fd-build: #d97706;
+  --fd-build: #f97316;
   --fd-pkg: #84cc16;
   --fd-py: #0ea5e9;
-  --fd-git: #ef4444;
+  --fd-git: #f43f5e;
   --fd-cfg: #a855f7;
   --fd-run: #6366f1;
 }
+/* 3. Catppuccin Pastel */
 :root[data-folder-theme="pastel"] {
   --fd-default: #89b4fa;
   --fd-src: #a6e3a1;
@@ -385,6 +650,7 @@
   --fd-cfg: #b4befe;
   --fd-run: #cba6f7;
 }
+/* 4. Nord Frost */
 :root[data-folder-theme="nordic"] {
   --fd-default: #81a1c1;
   --fd-src: #8fbcbb;
@@ -401,21 +667,22 @@
   --fd-cfg: #b48ead;
   --fd-run: #5e81ac;
 }
+/* 5. Symbols / Minimal Slate */
 :root[data-folder-theme="mono"] {
-  --fd-default: #7b8ca3;
-  --fd-src: #6c829e;
-  --fd-test: #7b8ca3;
-  --fd-doc: #7b8ca3;
+  --fd-default: #7b8ba1;
+  --fd-src: #6e829c;
+  --fd-test: #7b8ba1;
+  --fd-doc: #7b8ba1;
   --fd-script: #8493a8;
-  --fd-asset: #7b8ca3;
-  --fd-ui: #7b8ca3;
-  --fd-server: #6c829e;
+  --fd-asset: #7b8ba1;
+  --fd-ui: #7b8ba1;
+  --fd-server: #6e829c;
   --fd-build: #8b96a6;
   --fd-pkg: #8b96a6;
-  --fd-py: #6c829e;
+  --fd-py: #6e829c;
   --fd-git: #8493a8;
-  --fd-cfg: #7b8ca3;
-  --fd-run: #7b8ca3;
+  --fd-cfg: #7b8ba1;
+  --fd-run: #7b8ba1;
 }
 
 * {
@@ -501,14 +768,20 @@ button, input, select, textarea {
 .fd-run { color: var(--fd-run); }
 .folder-mini-emblem {
   position: absolute;
-  right: -2px;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
+  right: -2.5px;
+  bottom: -1.5px;
+  width: 9.5px;
+  height: 9.5px;
+  border-radius: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.35));
+  box-shadow: 0 0 0 1px var(--bg-2), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.folder-mini-emblem.folder-mini-py {
+  background: var(--bg-2);
+  border-radius: 50%;
+  box-shadow: 0 0 0 0.75px var(--bg-2);
 }
 
 /* Main Shell */
@@ -923,25 +1196,28 @@ button, input, select, textarea {
   position: relative;
   display: flex;
   align-items: center;
-  height: 26px;
+  height: 24px;
   padding-right: 6px;
   border-radius: 5px;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
   color: var(--txt-1);
+  transition: background 0.1s ease;
 }
 .tree-row:hover {
   background: color-mix(in srgb, var(--bg-3) 85%, transparent);
 }
 .tree-row.selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .tree-row.selected .row-name {
   font-weight: 500;
+  color: var(--txt-1);
 }
 
-/* Indent guide rails */
+/* Indent guide rails (brighten subtly on tree hover like VS Code Explorer) */
 .indent-guides {
   display: inline-flex;
   height: 100%;
@@ -959,7 +1235,11 @@ button, input, select, textarea {
   top: 0;
   bottom: 0;
   width: 1px;
-  background: color-mix(in srgb, var(--bd-1) 50%, transparent);
+  background: color-mix(in srgb, var(--bd-1) 36%, transparent);
+  transition: background 0.15s ease;
+}
+.tree-scroll:hover .indent-guide::after {
+  background: color-mix(in srgb, var(--bd-1) 68%, transparent);
 }
 
 .row-inner {
@@ -1725,8 +2005,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 5px 7px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
   border: 1px solid var(--bd-2);
   background: var(--bg-2);
   color: var(--txt-2);
@@ -1734,7 +2014,7 @@ kbd {
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease, transform 0.08s ease;
 }
 .theme-chip:hover {
   border-color: var(--bd-1);
@@ -1742,9 +2022,23 @@ kbd {
 }
 .theme-chip.active {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, var(--bg-1));
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-1));
   color: var(--txt-1);
   font-weight: 600;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.theme-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.theme-bg-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(128, 128, 128, 0.35);
 }
 .theme-chip-name {
   overflow: hidden;

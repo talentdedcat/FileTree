@@ -15,8 +15,10 @@ function fSvg(body: string, viewBox = '0 0 16 16'): string {
 export const ICONS = {
   chevronRight: uiSvg('<path d="M6 3.5L10.5 8L6 12.5"/>', 'ic ic-chev'),
   chevronDown: uiSvg('<path d="M3.5 6L8 10.5L12.5 6"/>', 'ic ic-chev'),
-  folderClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.65C1.5 2.96 2.06 2.4 2.75 2.4H6.15L7.45 3.8H13.25C13.94 3.8 14.5 4.36 14.5 5.05V6.2H1.5V3.65Z" fill="currentColor" fill-opacity="0.62"/><rect x="1.5" y="4.9" width="13" height="8.7" rx="1.45" fill="currentColor" fill-opacity="0.94"/><path d="M2.6 5.4H13.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="0.7" stroke-linecap="round"/></svg>`,
-  folderOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.65C1.5 2.96 2.06 2.4 2.75 2.4H6.1L7.35 3.8H12.9C13.59 3.8 14.15 4.36 14.15 5.05V6.4H3.45L1.5 12.6V3.65Z" fill="currentColor" fill-opacity="0.54"/><path d="M1.85 13.45L3.45 6.55H14.8L13.15 13.45H1.85Z" fill="currentColor" fill-opacity="0.96"/><path d="M4.1 7.05H13.9" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="0.7" stroke-linecap="round"/></svg>`,
+  folderClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.15C6.54 2.3 6.91 2.46 7.18 2.75L8.05 3.7H13.1C13.93 3.7 14.6 4.37 14.6 5.2V6.3H1.4V3.8Z" fill="currentColor" fill-opacity="0.72"/><rect x="1.4" y="4.75" width="13.2" height="8.95" rx="1.85" fill="currentColor"/><path d="M2.6 5.45H13.4" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="0.75" stroke-linecap="round"/><path d="M2.8 13.05H13.2" stroke="#000000" stroke-opacity="0.16" stroke-width="0.75" stroke-linecap="round"/></svg>`,
+  folderOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.1C6.49 2.3 6.86 2.46 7.13 2.75L7.95 3.7H12.7C13.53 3.7 14.2 4.37 14.2 5.2V6.35H3.35L1.4 12.6V3.8Z" fill="currentColor" fill-opacity="0.62"/><path d="M1.75 13.55C1.55 13.55 1.4 13.36 1.46 13.16L3.1 6.85C3.22 6.4 3.63 6.1 4.1 6.1H14.25C14.78 6.1 15.16 6.62 15.01 7.13L13.38 12.8C13.25 13.24 12.85 13.55 12.38 13.55H1.75Z" fill="currentColor"/><path d="M4.2 6.75H13.85" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="0.75" stroke-linecap="round"/></svg>`,
+  folderOutlineClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.2L7.5 4.1H12.9C13.65 4.1 14.25 4.7 14.25 5.45V12C14.25 12.75 13.65 13.35 12.9 13.35H3.1C2.35 13.35 1.75 12.75 1.75 12V4Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M1.9 6.1H14.1" stroke="currentColor" stroke-opacity="0.38" stroke-width="1"/></svg>`,
+  folderOutlineOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.15L7.4 4.05H12.45C13.2 4.05 13.8 4.65 13.8 5.4V6.4H3.45L1.75 12.2V4Z" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.9 13.15L3.45 6.6H14.45L12.85 13.15H1.9Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
   symlink: uiSvg('<path d="M9.5 3.5H12.5V6.5"/><path d="M12.5 3.5L7.5 8.5"/><path d="M6.5 4.5H3.5V12.5H11.5V9.5"/>', 'ic ic-link'),
   newFile: uiSvg('<path d="M4 2.25H9.25L12.5 5.5V13.75H4V2.25Z"/><path d="M9 2.5V5.75H12.25"/><path d="M8.25 8V11.5"/><path d="M6.5 9.75H10"/>'),
   newFolder: uiSvg('<path d="M1.75 4C1.75 3.31 2.31 2.75 3 2.75H6.1L7.4 4.25H13C13.69 4.25 14.25 4.81 14.25 5.5V12C14.25 12.69 13.69 13.25 13 13.25H3C2.31 13.25 1.75 12.69 1.75 12V4Z"/><path d="M8 7V10.5"/><path d="M6.25 8.75H9.75"/>'),
@@ -315,16 +317,39 @@ const FOLDER_ROLES: Record<string, string> = {
   runs: 'fd-run', work: 'fd-run', benchmarks: 'fd-run', experiments: 'fd-run', workloads: 'fd-run',
 };
 
-function renderFolderSvg(name: string, expanded: boolean): string {
+// VS Code Material Icon Theme-inspired mini emblems rendered cleanly in folder bottom-right.
+function badgeSvg(body: string, bg: string): string {
+  return `<span class="folder-mini-emblem" style="background:${bg}"><svg viewBox="0 0 12 12" width="8" height="8" fill="none">${body}</svg></span>`;
+}
+
+const FOLDER_EMBLEMS: Record<string, string> = {
+  'fd-src': badgeSvg('<path d="M4.2 3.3L1.7 6L4.2 8.7M7.8 3.3L10.3 6L7.8 8.7" stroke="#fff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>', '#15803d'),
+  'fd-test': badgeSvg('<path d="M4.3 2.2H7.7M5 2.2V5L2.7 9.1C2.4 9.6 2.8 10.2 3.4 10.2H8.6C9.2 10.2 9.6 9.6 9.3 9.1L7 5V2.2" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>', '#0f766e'),
+  'fd-doc': badgeSvg('<path d="M3 2.5H9V9.8H3V2.5ZM4.6 4.8H7.4M4.6 6.8H7.4" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>', '#0369a1'),
+  'fd-script': badgeSvg('<path d="M2.6 3.8L5.3 6L2.6 8.2M6.2 8.3H9.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>', '#b45309'),
+  'fd-asset': badgeSvg('<rect x="2" y="2.6" width="8" height="6.8" rx="1.2" stroke="#fff" stroke-width="1.2"/><circle cx="4.5" cy="4.9" r="0.9" fill="#fff"/><path d="M2.5 8.6L5 6.4L7 8L8.2 7L9.6 8.6" stroke="#fff" stroke-width="1.15" stroke-linecap="round"/>', '#be185d'),
+  'fd-ui': badgeSvg('<rect x="2.2" y="2.2" width="3.1" height="3.1" rx="0.6" fill="#fff"/><rect x="6.7" y="2.2" width="3.1" height="3.1" rx="0.6" fill="#fff" fill-opacity="0.72"/><rect x="2.2" y="6.7" width="7.6" height="3.1" rx="0.6" fill="#fff" fill-opacity="0.88"/>', '#6d28d9'),
+  'fd-server': badgeSvg('<rect x="2.2" y="2.4" width="7.6" height="2.8" rx="0.8" stroke="#fff" stroke-width="1.2"/><rect x="2.2" y="6.8" width="7.6" height="2.8" rx="0.8" stroke="#fff" stroke-width="1.2"/><circle cx="4" cy="3.8" r="0.65" fill="#fff"/><circle cx="4" cy="8.2" r="0.65" fill="#fff"/>', '#1d4ed8'),
+  'fd-build': badgeSvg('<path d="M6 1.8L9.8 3.9V8.1L6 10.2L2.2 8.1V3.9L6 1.8ZM6 6V10.2M6 6L9.8 3.9M6 6L2.2 3.9" stroke="#fff" stroke-width="1.15" stroke-linejoin="round"/>', '#c2410c'),
+  'fd-pkg': badgeSvg('<path d="M2.6 4.2L6 2.2L9.4 4.2V7.8L6 9.8L2.6 7.8V4.2Z" stroke="#fff" stroke-width="1.25" stroke-linejoin="round"/><path d="M4.5 5.4L7.5 7" stroke="#fff" stroke-width="1.15"/>', '#4d7c0f'),
+  'fd-git': badgeSvg('<circle cx="4" cy="3.3" r="1.1" fill="#fff"/><circle cx="4" cy="8.7" r="1.1" fill="#fff"/><circle cx="8.2" cy="5.5" r="1.1" fill="#fff"/><path d="M4 4.4V7.6M4 4.8L8.2 5.5" stroke="#fff" stroke-width="1.2"/>', '#dc2626'),
+  'fd-cfg': badgeSvg('<circle cx="6" cy="6" r="1.8" stroke="#fff" stroke-width="1.25"/><path d="M6 1.9V3.2M6 8.8V10.1M1.9 6H3.2M8.8 6H10.1M3.1 3.1L4 4M8 8L8.9 8.9M8.9 3.1L8 4M4 8L3.1 8.9" stroke="#fff" stroke-width="1.15" stroke-linecap="round"/>', '#4338ca'),
+  'fd-py': '<span class="folder-mini-emblem folder-mini-py"><svg viewBox="0 0 16 16" width="9" height="9" fill="none"><path d="M7.9 1.6C5.4 1.6 5.6 2.7 5.6 2.7V4.2H8.1V4.7H4.2C4.2 4.7 2.2 4.5 2.2 7.2C2.2 9.9 3.9 9.8 3.9 9.8H5V8.3C5 8.3 4.9 6.6 6.7 6.6H9.6C9.6 6.6 11.2 6.6 11.2 5V2.8C11.2 2.8 11.5 1.6 7.9 1.6Z" fill="#3776AB"/><path d="M8.1 14.4C10.6 14.4 10.4 13.3 10.4 13.3V11.8H7.9V11.3H11.8C11.8 11.3 13.8 11.5 13.8 8.8C13.8 6.1 12.1 6.2 12.1 6.2H11V7.7C11 7.7 11.1 9.4 9.3 9.4H6.4C6.4 9.4 4.8 9.4 4.8 11V13.2C4.8 13.2 4.5 14.4 8.1 14.4Z" fill="#FFD43B"/></svg></span>',
+};
+
+function renderFolderSvg(name: string, expanded: boolean, folderStyle: 'material' | 'outline' | 'minimal' = 'material'): string {
   const lower = name.toLowerCase();
   const roleCls = FOLDER_ROLES[lower] || 'fd-default';
-  const base = expanded ? ICONS.folderOpen : ICONS.folderClosed;
-  // Special VS Code-style Python mini-badge for __pycache__ / .venv
-  const pyMini =
-    lower === '__pycache__' || lower === '.venv' || lower === 'venv'
-      ? '<span class="folder-mini-emblem"><svg viewBox="0 0 16 16" width="9" height="9" fill="none"><path d="M7.9 1.6C5.4 1.6 5.6 2.7 5.6 2.7V4.2H8.1V4.7H4.2C4.2 4.7 2.2 4.5 2.2 7.2C2.2 9.9 3.9 9.8 3.9 9.8H5V8.3C5 8.3 4.9 6.6 6.7 6.6H9.6C9.6 6.6 11.2 6.6 11.2 5V2.8C11.2 2.8 11.5 1.6 7.9 1.6Z" fill="#3776AB"/><path d="M8.1 14.4C10.6 14.4 10.4 13.3 10.4 13.3V11.8H7.9V11.3H11.8C11.8 11.3 13.8 11.5 13.8 8.8C13.8 6.1 12.1 6.2 12.1 6.2H11V7.7C11 7.7 11.1 9.4 9.3 9.4H6.4C6.4 9.4 4.8 9.4 4.8 11V13.2C4.8 13.2 4.5 14.4 8.1 14.4Z" fill="#FFD43B"/></svg></span>'
-      : '';
-  return `<span class="folder-svg-wrap ${roleCls}">${base}${pyMini}</span>`;
+  const base =
+    folderStyle === 'outline'
+      ? expanded
+        ? ICONS.folderOutlineOpen
+        : ICONS.folderOutlineClosed
+      : expanded
+        ? ICONS.folderOpen
+        : ICONS.folderClosed;
+  const emblem = folderStyle === 'material' ? (FOLDER_EMBLEMS[roleCls] || '') : '';
+  return `<span class="folder-svg-wrap ${roleCls} fs-${folderStyle}">${base}${emblem}</span>`;
 }
 
 export function fileIconHtml(
@@ -333,10 +358,11 @@ export function fileIconHtml(
   kind: 'dir' | 'file' | 'symlink',
   expanded = false,
   linkTargetKind?: string,
+  folderStyle: 'material' | 'outline' | 'minimal' = 'material',
 ): string {
   if (kind === 'dir' || linkTargetKind === 'dir') {
     const sym = kind === 'symlink' ? '<span class="sym-dot">↗</span>' : '';
-    return `<span class="row-icon icon-wrap">${renderFolderSvg(name, expanded)}${sym}</span>`;
+    return `<span class="row-icon icon-wrap">${renderFolderSvg(name, expanded, folderStyle)}${sym}</span>`;
   }
 
   const lower = name.toLowerCase();

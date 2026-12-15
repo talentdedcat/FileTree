@@ -18,11 +18,13 @@ export type CodeTheme =
   | 'rosepine'
   | 'vscode';
 export type FolderTheme = 'semantic' | 'vibrant' | 'pastel' | 'nordic' | 'mono';
+export type FolderStyle = 'material' | 'outline' | 'minimal';
 
 export interface UserPrefs {
   lang: Lang;
   codeTheme: CodeTheme;
   folderTheme: FolderTheme;
+  folderStyle: FolderStyle;
   ignoreMode: IgnoreMode;
   ignoreItalic: boolean;
   ignoreBlur: boolean;

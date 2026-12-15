@@ -50,6 +50,10 @@ export interface Messages {
   languageLabel: string;
   codeThemeLabel: string;
   folderThemeLabel: string;
+  folderStyleLabel: string;
+  folderStyleMaterial: string;
+  folderStyleOutline: string;
+  folderStyleMinimal: string;
   themeSectionTitle: string;
   folderThemeSemantic: string;
   folderThemeVibrant: string;
@@ -179,14 +183,18 @@ const ZH: Messages = {
   sortAsc: '升序',
   sortDesc: '降序',
   languageLabel: '界面语言',
-  codeThemeLabel: '代码配色方案',
-  folderThemeLabel: '文件夹配色方案',
-  themeSectionTitle: '主题配色',
-  folderThemeSemantic: '柔和语义',
-  folderThemeVibrant: '鲜明多彩',
-  folderThemePastel: '马卡龙柔彩',
-  folderThemeNordic: '北欧冷调',
-  folderThemeMono: '极简蓝灰',
+  codeThemeLabel: '整体与代码主题（VS Code 风格）',
+  folderThemeLabel: '文件夹色盘',
+  folderStyleLabel: '文件夹形态',
+  folderStyleMaterial: 'Material 徽章',
+  folderStyleOutline: '极简线条',
+  folderStyleMinimal: '纯净双层',
+  themeSectionTitle: '外观与主题',
+  folderThemeSemantic: 'Material 经典',
+  folderThemeVibrant: 'Tokyo 鲜明',
+  folderThemePastel: 'Catppuccin 柔彩',
+  folderThemeNordic: 'Nord 冷调',
+  folderThemeMono: '极简石墨',
   emptyDir: '空目录',
   noMatches: '无匹配项',
   noGitRepo: '当前目录不是 Git 仓库',
@@ -313,14 +321,18 @@ const EN: Messages = {
   sortAsc: 'Asc',
   sortDesc: 'Desc',
   languageLabel: 'Language',
-  codeThemeLabel: 'Code color theme',
-  folderThemeLabel: 'Folder color palette',
-  themeSectionTitle: 'Color Themes',
-  folderThemeSemantic: 'Semantic',
-  folderThemeVibrant: 'Vibrant',
-  folderThemePastel: 'Pastel',
-  folderThemeNordic: 'Nordic',
-  folderThemeMono: 'Minimal',
+  codeThemeLabel: 'IDE & Code Theme (VS Code)',
+  folderThemeLabel: 'Folder Color Palette',
+  folderStyleLabel: 'Folder Icon Style',
+  folderStyleMaterial: 'Material Badges',
+  folderStyleOutline: 'Line Outline',
+  folderStyleMinimal: 'Clean Soft',
+  themeSectionTitle: 'Appearance & Themes',
+  folderThemeSemantic: 'Material',
+  folderThemeVibrant: 'Tokyo Vivid',
+  folderThemePastel: 'Catppuccin',
+  folderThemeNordic: 'Nord Frost',
+  folderThemeMono: 'Minimal Slate',
   emptyDir: 'Empty directory',
   noMatches: 'No matches',
   noGitRepo: 'Not a Git repository',

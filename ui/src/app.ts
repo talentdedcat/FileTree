@@ -22,6 +22,7 @@ import type {
   CodeTheme,
   DirListing,
   FileReadResult,
+  FolderStyle,
   FolderTheme,
   GitSummary,
   IgnoreMode,
@@ -56,23 +57,30 @@ interface ContextMenuState {
   entry: TreeEntry;
 }
 
-const CODE_THEME_CATALOG: Array<{ id: CodeTheme; name: string; dots: [string, string, string, string] }> = [
-  { id: 'one', name: 'One Pro', dots: ['#c678dd', '#61afef', '#98c379', '#d19a66'] },
-  { id: 'catppuccin', name: 'Catppuccin', dots: ['#cba6f7', '#89b4fa', '#a6e3a1', '#fab387'] },
-  { id: 'github', name: 'GitHub', dots: ['#ff7b72', '#d2a8ff', '#79c0ff', '#7ee787'] },
-  { id: 'tokyo', name: 'Tokyo Night', dots: ['#bb9af7', '#7aa2f7', '#9ece6a', '#ff9e64'] },
-  { id: 'dracula', name: 'Dracula', dots: ['#ff79c6', '#50fa7b', '#f1fa8c', '#bd93f9'] },
-  { id: 'nord', name: 'Nord', dots: ['#81a1c1', '#88c0d0', '#a3be8c', '#b48ead'] },
-  { id: 'solarized', name: 'Solarized', dots: ['#859900', '#268bd2', '#2aa198', '#cb4b16'] },
-  { id: 'gruvbox', name: 'Gruvbox', dots: ['#fb4934', '#8ec07c', '#b8bb26', '#fe8019'] },
-  { id: 'rosepine', name: 'Rosé Pine', dots: ['#3e8fb0', '#ea9a97', '#f6c177', '#c4a7e7'] },
-  { id: 'vscode', name: 'VS Code+', dots: ['#c586c0', '#dcdcaa', '#ce9178', '#4ec9b0'] },
+const CODE_THEME_CATALOG: Array<{
+  id: CodeTheme;
+  name: string;
+  bgDark: string;
+  bgLight: string;
+  dots: [string, string, string, string];
+}> = [
+  { id: 'one', name: 'One Pro', bgDark: '#23272e', bgLight: '#f5f6f9', dots: ['#c678dd', '#61afef', '#98c379', '#d19a66'] },
+  { id: 'catppuccin', name: 'Catppuccin', bgDark: '#1e1e2e', bgLight: '#eff1f5', dots: ['#cba6f7', '#89b4fa', '#a6e3a1', '#fab387'] },
+  { id: 'tokyo', name: 'Tokyo Night', bgDark: '#1a1b26', bgLight: '#f4f5f9', dots: ['#bb9af7', '#7aa2f7', '#9ece6a', '#ff9e64'] },
+  { id: 'vscode', name: 'VS Code+', bgDark: '#1f1f1f', bgLight: '#f8f8f8', dots: ['#c586c0', '#dcdcaa', '#ce9178', '#4ec9b0'] },
+  { id: 'github', name: 'GitHub', bgDark: '#0d1117', bgLight: '#f6f8fa', dots: ['#ff7b72', '#d2a8ff', '#79c0ff', '#7ee787'] },
+  { id: 'nord', name: 'Nord', bgDark: '#2e3440', bgLight: '#eceff4', dots: ['#81a1c1', '#88c0d0', '#a3be8c', '#b48ead'] },
+  { id: 'rosepine', name: 'Rosé Pine', bgDark: '#232136', bgLight: '#faf4ed', dots: ['#3e8fb0', '#ea9a97', '#f6c177', '#c4a7e7'] },
+  { id: 'dracula', name: 'Dracula', bgDark: '#282a36', bgLight: '#f9f8f4', dots: ['#ff79c6', '#50fa7b', '#f1fa8c', '#bd93f9'] },
+  { id: 'gruvbox', name: 'Gruvbox', bgDark: '#282828', bgLight: '#fbf1c7', dots: ['#fb4934', '#8ec07c', '#b8bb26', '#fe8019'] },
+  { id: 'solarized', name: 'Solarized', bgDark: '#002b36', bgLight: '#fdf6e3', dots: ['#859900', '#268bd2', '#2aa198', '#cb4b16'] },
 ];
 
 const DEFAULT_PREFS: UserPrefs = {
   lang: 'zh',
   codeTheme: 'one',
   folderTheme: 'semantic',
+  folderStyle: 'material',
   ignoreMode: 'dim',
   ignoreItalic: true,
   ignoreBlur: false,
@@ -824,6 +832,16 @@ function getActiveViewerSelection(): { text: string; lineRange?: [number, number
   return null;
 }
 
+function syncAttachButtonState(): void {
+  const file = state.openFile;
+  if (!file) return;
+  const btn = elViewerPane.querySelector<HTMLButtonElement>('[data-vact="attach-chat"]');
+  if (!btn) return;
+  const isAttached = activeTransport.getAttachedPaths().has(file.absPath);
+  btn.classList.toggle('attached', isAttached);
+  btn.title = isAttached ? t().detachFromChat : t().attachToChat;
+}
+
 async function runAttachPayload(payload: ChatAttachPayload): Promise<void> {
   try {
     const outcome = await activeTransport.toggleAttachToChat(payload);
@@ -837,7 +855,7 @@ async function runAttachPayload(payload: ChatAttachPayload): Promise<void> {
       await copyText(payload.absPath);
       showToast(t().toastAttachUnsupported, 'info');
     }
-    renderViewerPane();
+    syncAttachButtonState();
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
   }
@@ -1093,7 +1111,12 @@ function renderTopbar(): void {
 function renderInlineCreateRow(op: Extract<InlineOp, { kind: 'create_file' | 'create_dir' }>): string {
   const msg = t();
   const guides = Array.from({ length: op.depth }, () => '<span class="indent-guide"></span>').join('');
-  const icon = op.kind === 'create_dir' ? ICONS.folderClosed : fileIconHtml('file', '', 'file');
+  const icon =
+    op.kind === 'create_dir'
+      ? state.prefs.folderStyle === 'outline'
+        ? ICONS.folderOutlineClosed
+        : ICONS.folderClosed
+      : fileIconHtml('file', '', 'file');
   const ph = op.kind === 'create_dir' ? msg.newFolderPlaceholder : msg.newFilePlaceholder;
   return `
     <div class="inline-input-row" data-inline-op="${op.kind}">
@@ -1116,7 +1139,7 @@ function renderTreeRow(row: VisibleRow): string {
       <div class="inline-input-row" data-inline-op="rename">
         <span class="indent-guides">${guides}</span>
         <span class="chev-slot"></span>
-        ${fileIconHtml(entry.name, entry.ext, entry.kind, state.expanded.has(entry.relPath), entry.linkTargetKind)}
+        ${fileIconHtml(entry.name, entry.ext, entry.kind, state.expanded.has(entry.relPath), entry.linkTargetKind, state.prefs.folderStyle)}
         <input class="inline-input" type="text" value="${escapeHtml(entry.name)}" spellcheck="false" />
       </div>
     `;
@@ -1173,7 +1196,7 @@ function renderTreeRow(row: VisibleRow): string {
       <span class="indent-guides">${guides}</span>
       <div class="row-inner">
         ${chevHtml}
-        ${fileIconHtml(entry.name, entry.ext, entry.kind, isExpanded, entry.linkTargetKind)}
+        ${fileIconHtml(entry.name, entry.ext, entry.kind, isExpanded, entry.linkTargetKind, state.prefs.folderStyle)}
         <span class="row-name">${escapeHtml(entry.name)}</span>
         ${ignoredTag}
         ${gitDecor}
@@ -1414,16 +1437,47 @@ function buildLineNumbers(text: string): string {
   return arr.join('\n');
 }
 
+let lastRenderedViewerKey = '';
+
 function renderViewerPane(): void {
   const msg = t();
   const file = state.openFile;
 
+  // Capture current scroll & editor cursor/focus before re-rendering the same file+mode.
+  const nextKey = file ? `${file.absPath}\0${state.viewerMode}` : '';
+  const sameView = Boolean(nextKey && nextKey === lastRenderedViewerKey);
+  let savedEditorState: {
+    scrollTop: number;
+    scrollLeft: number;
+    selStart: number;
+    selEnd: number;
+    focused: boolean;
+  } | null = null;
+  let savedCodeScrollTop: number | null = null;
+  if (sameView) {
+    const prevTa = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+    if (prevTa) {
+      savedEditorState = {
+        scrollTop: prevTa.scrollTop,
+        scrollLeft: prevTa.scrollLeft,
+        selStart: prevTa.selectionStart,
+        selEnd: prevTa.selectionEnd,
+        focused: document.activeElement === prevTa,
+      };
+    } else {
+      const prevCode = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body');
+      if (prevCode) savedCodeScrollTop = prevCode.scrollTop;
+    }
+  }
+
   if (state.loadingFile) {
+    lastRenderedViewerKey = '';
     elViewerPane.innerHTML = `<div class="empty-state">${escapeHtml(msg.loading)}</div>`;
     return;
   }
 
   if (!file) {
+    lastRenderedViewerKey = '';
     elViewerPane.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${ICONS.folderOpen}</div>
@@ -1593,8 +1647,31 @@ function renderViewerPane(): void {
     ${bodyHtml}
   `;
 
+  lastRenderedViewerKey = nextKey;
+
   if (state.viewerMode === 'edit' && canEdit) {
     bindEditorEvents(useHighlightOverlay);
+    if (savedEditorState) {
+      const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+      const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+      const gt = elViewerPane.querySelector<HTMLDivElement>('#editor-gutter');
+      if (ta) {
+        ta.scrollTop = savedEditorState.scrollTop;
+        ta.scrollLeft = savedEditorState.scrollLeft;
+        if (hl) {
+          hl.scrollTop = savedEditorState.scrollTop;
+          hl.scrollLeft = savedEditorState.scrollLeft;
+        }
+        if (gt) gt.scrollTop = savedEditorState.scrollTop;
+        if (savedEditorState.focused) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(savedEditorState.selStart, savedEditorState.selEnd);
+        }
+      }
+    }
+  } else if (savedCodeScrollTop !== null) {
+    const codeEl = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body');
+    if (codeEl) codeEl.scrollTop = savedCodeScrollTop;
   }
 }
 
@@ -1779,18 +1856,22 @@ function renderOverlay(): void {
 
   if (state.settingsOpen) {
     const p = state.prefs;
+    const isDarkHost = document.documentElement.dataset.theme === 'dark';
     const opacityPct = Math.round(p.ignoreOpacity * 100);
     const folderThemes: Array<{ id: FolderTheme; label: string; dots: [string, string, string] }> = [
-      { id: 'semantic', label: msg.folderThemeSemantic, dots: ['#52ad7a', '#6f95c9', '#d4954e'] },
-      { id: 'vibrant', label: msg.folderThemeVibrant, dots: ['#22c55e', '#3b82f6', '#f59e0b'] },
+      { id: 'semantic', label: msg.folderThemeSemantic, dots: ['#4caf50', '#42a5f5', '#ffa726'] },
       { id: 'pastel', label: msg.folderThemePastel, dots: ['#a6e3a1', '#89b4fa', '#f5c2e7'] },
+      { id: 'vibrant', label: msg.folderThemeVibrant, dots: ['#22c55e', '#3b82f6', '#f59e0b'] },
       { id: 'nordic', label: msg.folderThemeNordic, dots: ['#8fbcbb', '#81a1c1', '#ebcb8b'] },
-      { id: 'mono', label: msg.folderThemeMono, dots: ['#6c829e', '#7b8ca3', '#8b96a6'] },
+      { id: 'mono', label: msg.folderThemeMono, dots: ['#6e829c', '#7b8ba1', '#8b96a6'] },
     ];
     const codeThemeChips = CODE_THEME_CATALOG.map(
       (th) => `
         <button class="theme-chip${p.codeTheme === th.id ? ' active' : ''}" data-pref-code-theme="${th.id}">
-          <span class="theme-chip-name">${escapeHtml(th.name)}</span>
+          <span class="theme-chip-main">
+            <span class="theme-bg-dot" style="background:${isDarkHost ? th.bgDark : th.bgLight}"></span>
+            <span class="theme-chip-name">${escapeHtml(th.name)}</span>
+          </span>
           <span class="swatches">${th.dots.map((c) => `<span class="swatch-dot" style="background:${c}"></span>`).join('')}</span>
         </button>
       `,
@@ -1811,6 +1892,12 @@ function renderOverlay(): void {
           <div class="pop-title">${escapeHtml(msg.themeSectionTitle)}</div>
           <div style="font-size:11px;color:var(--txt-2)">${escapeHtml(msg.codeThemeLabel)}</div>
           <div class="theme-grid">${codeThemeChips}</div>
+          <div style="font-size:11px;color:var(--txt-2);margin-top:4px">${escapeHtml(msg.folderStyleLabel)}</div>
+          <div class="seg-group">
+            <button class="seg-btn${p.folderStyle === 'material' ? ' active' : ''}" data-pref-folder-style="material">${escapeHtml(msg.folderStyleMaterial)}</button>
+            <button class="seg-btn${p.folderStyle === 'outline' ? ' active' : ''}" data-pref-folder-style="outline">${escapeHtml(msg.folderStyleOutline)}</button>
+            <button class="seg-btn${p.folderStyle === 'minimal' ? ' active' : ''}" data-pref-folder-style="minimal">${escapeHtml(msg.folderStyleMinimal)}</button>
+          </div>
           <div style="font-size:11px;color:var(--txt-2);margin-top:4px">${escapeHtml(msg.folderThemeLabel)}</div>
           <div class="theme-grid">${folderThemeChips}</div>
         </div>
@@ -2298,6 +2385,14 @@ function mountShell(): void {
     true,
   );
 
+  // Preserve text selection inside the viewer/editor when clicking Attach to Chat.
+  elViewerPane.addEventListener('mousedown', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.closest('[data-vact="attach-chat"]')) {
+      ev.preventDefault();
+    }
+  });
+
   // Viewer actions & clickable breadcrumb directory navigation
   elViewerPane.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
@@ -2398,6 +2493,12 @@ function mountShell(): void {
     const folderThemeBtn = target.closest<HTMLElement>('[data-pref-folder-theme]');
     if (folderThemeBtn) {
       void updatePrefs({ folderTheme: folderThemeBtn.dataset.prefFolderTheme as FolderTheme }, false);
+      return;
+    }
+
+    const folderStyleBtn = target.closest<HTMLElement>('[data-pref-folder-style]');
+    if (folderStyleBtn) {
+      void updatePrefs({ folderStyle: folderStyleBtn.dataset.prefFolderStyle as FolderStyle }, false);
       return;
     }
 
@@ -2603,7 +2704,7 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
       renderViewerPane();
     },
     onAttachedChange: () => {
-      renderViewerPane();
+      syncAttachButtonState();
       if (state.contextMenu) renderOverlay();
     },
   });
