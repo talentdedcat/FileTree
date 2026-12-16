@@ -41,7 +41,7 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 
 ## 环境要求
 
-- Linux 或 macOS 上的 Antigravity App / Antigravity CLI（`agy`）
+- Linux 或 macOS 上的 **Antigravity App**（显示 FileTree 图形界面必需；`agy` CLI 仅用于命令行安装、校验与管理插件，纯终端 CLI 无法渲染 Sidecar / MCP App 图形界面）
 - Node.js 18+（`node`）与 `git`
 
 仓库已内置预构建产物，安装后开箱即用，无需执行 `npm install` 或手动编译。

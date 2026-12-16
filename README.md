@@ -103,7 +103,7 @@ management.
 
 ## Requirements
 
-- Antigravity App (or Antigravity CLI `agy`) on Linux or macOS
+- **Antigravity App** on Linux or macOS (required to render the FileTree Web UI; Antigravity CLI `agy` is optional for installing/managing plugins and cannot display the graphical Sidecar or MCP App UI in a terminal)
 - Node.js 18+ (`node`) and `git`
 
 Pre-built bundles are included in the repository—no runtime `npm install` or
