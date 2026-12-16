@@ -889,3 +889,107 @@ test('Automatic GitHub Release update checker (semver, 6h cache, dismiss, disabl
   assert.equal(offlineRes.status, 'error');
   assert.match(offlineRes.error, /network unreachable/);
 });
+
+test('VS Code preview tabs (single-click replace, double-click/edit promote, MRU close)', async () => {
+  const { build } = await import('esbuild');
+  const tabsBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'tabs.ts')],
+    bundle: true,
+    format: 'esm',
+    target: ['es2020'],
+    write: false,
+  });
+  const tabsMod = await import('data:text/javascript;base64,' + Buffer.from(tabsBundle.outputFiles[0].text).toString('base64'));
+
+  const makeTab = (absPath, preview = true, dirty = false) => ({ absPath, preview, dirty });
+
+  let tabs = [];
+  let history = [];
+
+  // 1. Single-click A opens as preview
+  let res = tabsMod.upsertTab(tabs, makeTab('/a.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/a.ts', res.replacedAbsPath);
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [['/a.ts', true]]);
+
+  // 2. Single-click B replaces preview A in place (A is NOT kept in tab strip)
+  res = tabsMod.upsertTab(tabs, makeTab('/b.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/b.ts', res.replacedAbsPath);
+  assert.equal(res.replacedAbsPath, '/a.ts');
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [['/b.ts', true]]);
+  assert.deepEqual(history, ['/b.ts']);
+
+  // 3. Double-click B promotes it to kept/permanent
+  const prom = tabsMod.promoteTab(tabs, '/b.ts');
+  assert.equal(prom.changed, true);
+  tabs = prom.tabs;
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [['/b.ts', false]]);
+
+  // 4. Single-click C opens as a new preview tab alongside kept B
+  res = tabsMod.upsertTab(tabs, makeTab('/c.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/c.ts', res.replacedAbsPath);
+  assert.equal(res.replacedAbsPath, null);
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [
+    ['/b.ts', false],
+    ['/c.ts', true],
+  ]);
+
+  // 5. Single-click D replaces C* in place while keeping B untouched
+  res = tabsMod.upsertTab(tabs, makeTab('/d.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/d.ts', res.replacedAbsPath);
+  assert.equal(res.replacedAbsPath, '/c.ts');
+  assert.equal(res.index, 1);
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [
+    ['/b.ts', false],
+    ['/d.ts', true],
+  ]);
+
+  // 6. Single-clicking an already-kept tab B never downgrades it back to preview
+  res = tabsMod.upsertTab(tabs, makeTab('/b.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/b.ts', res.replacedAbsPath);
+  assert.equal(res.promoted, false);
+  assert.equal(tabs[0].preview, false);
+
+  // 7. Creating/opening a permanent tab E appends without clobbering D*
+  res = tabsMod.upsertTab(tabs, makeTab('/e.ts', false));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/e.ts', res.replacedAbsPath);
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [
+    ['/b.ts', false],
+    ['/d.ts', true],
+    ['/e.ts', false],
+  ]);
+
+  // 8. Single-clicking F replaces D* IN PLACE at index 1
+  res = tabsMod.upsertTab(tabs, makeTab('/f.ts', true));
+  tabs = res.tabs;
+  history = tabsMod.recordTabVisit(history, '/f.ts', res.replacedAbsPath);
+  assert.equal(res.index, 1);
+  assert.equal(res.replacedAbsPath, '/d.ts');
+  assert.deepEqual(tabs.map((t) => [t.absPath, t.preview]), [
+    ['/b.ts', false],
+    ['/f.ts', true],
+    ['/e.ts', false],
+  ]);
+
+  // 9. Rename remaps MRU history and closing active tab restores MRU neighbor
+  history = tabsMod.remapTabHistoryPath(history, '/e.ts', '/e2.ts');
+  tabs[2] = { ...tabs[2], absPath: '/e2.ts' };
+  // Visit order right now: /b.ts -> /e2.ts -> /f.ts; active = /f.ts
+  let closed = tabsMod.closeTabInList(tabs, '/f.ts', '/f.ts', history);
+  assert.equal(closed.nextActiveAbsPath, '/e2.ts');
+  tabs = closed.tabs;
+  history = closed.history;
+  closed = tabsMod.closeTabInList(tabs, '/e2.ts', '/e2.ts', history);
+  assert.equal(closed.nextActiveAbsPath, '/b.ts');
+
+  // 10. Defensive: a dirty preview tab is never overwritten by a new preview click
+  const dirtyTabs = [makeTab('/dirty.ts', true, true)];
+  const dirtyRes = tabsMod.upsertTab(dirtyTabs, makeTab('/other.ts', true));
+  assert.equal(dirtyRes.replacedAbsPath, null);
+  assert.equal(dirtyRes.tabs.length, 2);
+});

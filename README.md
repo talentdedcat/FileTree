@@ -103,11 +103,15 @@ management.
     `Amber Gold`, `Minimal Slate`) and zero-flicker live swatch switching
     automatically synced to Antigravity's Light &amp; Dark host mode.
 - **35+ languages, VS Code tabs &amp; always-live editing**:
-  - **VS Code-style editor tabs**: every opened file stays open in a
-    scrollable top tab bar with file icons, disambiguated duplicate names,
-    dirty-dot indicators (turning into `×` on hover), middle-click close,
-    right-click Close / Close Others / Close to the Right / Close All, and
-    preserved per-tab unsaved drafts and scroll positions.
+  - **VS Code-style preview &amp; kept editor tabs**: single-clicking a file
+    opens it in an italicized **preview tab** that is replaced in place on the
+    next single-click so quick browsing never clutters the tab strip;
+    double-clicking a file or tab, editing the file, creating a new file, or
+    choosing **Keep Open** pins it permanently in the top tab bar (with file
+    icons, disambiguated duplicate names, dirty-dot indicators turning into `×`
+    on hover, middle-click close, right-click Close / Close Others / Close to
+    the Right / Close All / Keep Open, MRU focus restoration on close, and
+    preserved per-tab unsaved drafts and scroll positions).
   - Stateful multi-line syntax highlighter supporting block comments
     (`/* ... */`, `<!-- ... -->`, `--[[ ... ]]`, `<# ... #>`, `{- ... -}`,
     `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings, with

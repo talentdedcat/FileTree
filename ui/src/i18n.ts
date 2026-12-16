@@ -99,6 +99,7 @@ export interface Messages {
   closeOtherTabs: string;
   closeTabsRight: string;
   closeAllTabs: string;
+  keepTabOpen: string;
   imgBackdropChecker: string;
   imgBackdropLight: string;
   imgBackdropDark: string;
@@ -186,7 +187,7 @@ export interface Messages {
   tipBackToTree: string;
   tipCrumbDir: (dir: string) => string;
   tipCrumbFile: (absPath: string) => string;
-  tipTabItem: (relPath: string, dirty: boolean) => string;
+  tipTabItem: (relPath: string, dirty: boolean, preview: boolean) => string;
   tipCloseTab: string;
   tipSaveBtn: string;
   tipRevertBtn: string;
@@ -320,8 +321,12 @@ export function buildMessages(raw: RawLocale): Messages {
     tipFileSize: (sizeText: string) => fmt(s.tipFileSize, sizeText),
     tipCrumbDir: (dir: string) => fmt(s.tipCrumbDir, dir),
     tipCrumbFile: (absPath: string) => fmt(s.tipCrumbFile, absPath),
-    tipTabItem: (relPath: string, dirty: boolean) =>
-      dirty ? fmt(s.tipTabItemDirty, relPath) : fmt(s.tipTabItemClean, relPath),
+    tipTabItem: (relPath: string, dirty: boolean, preview: boolean) =>
+      dirty
+        ? fmt(s.tipTabItemDirty, relPath)
+        : preview
+          ? fmt(s.tipTabItemPreview, relPath)
+          : fmt(s.tipTabItemClean, relPath),
     tipImgBackdrop: (mode: 'checker' | 'light' | 'dark') =>
       mode === 'checker'
         ? s.tipImgBackdropChecker || ''

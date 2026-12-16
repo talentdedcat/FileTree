@@ -1654,8 +1654,11 @@ button, input, select, textarea {
   background: var(--code-bg);
 }
 .editor-tab.is-ignored .tab-name {
-  font-style: italic;
   opacity: 0.72;
+}
+.editor-tab.preview .tab-name,
+.editor-tab.preview .tab-dir {
+  font-style: italic;
 }
 .tab-name {
   overflow: hidden;

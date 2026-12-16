@@ -15,6 +15,7 @@ import {
 } from './highlight.js';
 import { getMessages, hasLocale, installLocale, type Messages, type RawLocale } from './i18n.js';
 import { fileIconHtml, getFolderBaseSvg, ICONS, installFolderStyleSvgs, renderFolderPreviewSvg } from './icons.js';
+import { closeTabInList, promoteTab, recordTabVisit, remapTabHistoryPath, upsertTab } from './tabs.js';
 import { pathToFileUri, type ChatAttachPayload, type FileTreeTransport } from './transport.js';
 import type {
   ChangedFileItem,
@@ -51,6 +52,8 @@ interface OpenTab {
   name: string;
   ext: string;
   file: FileReadResult;
+  /** True for single-click VS Code preview tabs (italicized, replaced on next single-click). */
+  preview: boolean;
   viewerMode: ViewerMode;
   editDraft: string;
   dirty: boolean;
@@ -163,6 +166,7 @@ const state = {
   searchContentMatches: [] as SearchContentMatch[],
   searchTruncated: false,
   openTabs: [] as OpenTab[],
+  tabHistory: [] as string[],
   activeTabPath: null as string | null,
   openFile: null as FileReadResult | null,
   loadingFile: false,
@@ -206,6 +210,12 @@ let gitSyncInFlight = false;
 let lastGitSyncAt = 0;
 const GIT_SYNC_INTERVAL_MS = 3000;
 const GIT_SYNC_MIN_GAP_MS = 600;
+let openFileReqSeq = 0;
+let pendingOpen: { seq: number; relPath: string; preview: boolean; highlightLine?: number } | null = null;
+const DBLCLICK_WINDOW_MS = 420;
+let lastTreeFileClick: { rel: string; at: number } | null = null;
+let lastFlatFileClick: { rel: string; at: number } | null = null;
+let lastTabClick: { absPath: string; at: number } | null = null;
 
 function ensureSettingsAssetsLoaded(): Promise<void> {
   if (settingsAssetsPromise) return settingsAssetsPromise;
@@ -469,8 +479,45 @@ function syncStateFromTab(tab: OpenTab | null): void {
   state.selectedPath = tab.relPath;
 }
 
-function activateTab(absPath: string, opts: { highlightLine?: number } = {}): void {
-  if (state.activeTabPath === absPath && opts.highlightLine === undefined) {
+function updateTreeSelectionDom(relPath: string): void {
+  const prevRows = elTreePane.querySelectorAll<HTMLElement>('.tree-row.selected, .flat-item.selected');
+  for (const el of prevRows) {
+    const elRel = el.dataset.rel ?? el.dataset.openRel ?? '';
+    if (elRel !== relPath) el.classList.remove('selected');
+  }
+  if (!relPath) return;
+  const escaped = CSS.escape(relPath);
+  if (state.paneTab === 'files') {
+    elTreePane.querySelector<HTMLElement>(`.tree-row[data-rel="${escaped}"]`)?.classList.add('selected');
+  } else if (state.paneTab === 'changes' || state.searchMode === 'files') {
+    elTreePane.querySelector<HTMLElement>(`.flat-item[data-open-rel="${escaped}"]`)?.classList.add('selected');
+  }
+}
+
+function promoteTabToKept(absPath: string): boolean {
+  const res = promoteTab(state.openTabs, absPath);
+  if (!res.changed || !res.tab) return false;
+  state.openTabs = res.tabs;
+  const tabEl = elViewerPane.querySelector<HTMLElement>(`.editor-tab[data-tab-abs="${CSS.escape(absPath)}"]`);
+  if (tabEl) {
+    tabEl.classList.remove('preview');
+    tabEl.dataset.tip = t().tipTabItem(res.tab.relPath, res.tab.dirty, false);
+  }
+  return true;
+}
+
+function activateTab(absPath: string, opts: { highlightLine?: number; keepOpen?: boolean } = {}): void {
+  const wasLoading = state.loadingFile;
+  if (wasLoading) {
+    openFileReqSeq++;
+    pendingOpen = null;
+    state.loadingFile = false;
+  }
+  if (opts.keepOpen) {
+    promoteTabToKept(absPath);
+  }
+  if (state.activeTabPath === absPath && opts.highlightLine === undefined && !wasLoading) {
+    state.tabHistory = recordTabVisit(state.tabHistory, absPath);
     if (state.compact) {
       state.showViewerInCompact = true;
       syncCompactClass();
@@ -485,12 +532,13 @@ function activateTab(absPath: string, opts: { highlightLine?: number } = {}): vo
     tab.cursorLine = opts.highlightLine;
     tab.cursorCol = 1;
   }
+  state.tabHistory = recordTabVisit(state.tabHistory, absPath);
   syncStateFromTab(tab);
   if (state.compact) {
     state.showViewerInCompact = true;
     syncCompactClass();
   }
-  renderTreePane();
+  updateTreeSelectionDom(tab.relPath);
   renderViewerPane();
   renderStatusbar();
   requestAnimationFrame(() => {
@@ -530,21 +578,29 @@ function restoreTabScroll(tab: OpenTab): void {
 }
 
 function forceCloseTab(absPath: string): void {
-  const idx = state.openTabs.findIndex((x) => x.absPath === absPath);
-  if (idx < 0) return;
   const wasActive = state.activeTabPath === absPath;
-  state.openTabs.splice(idx, 1);
+  const closed = closeTabInList(state.openTabs, absPath, state.activeTabPath, state.tabHistory);
+  if (closed.tabs === state.openTabs) return;
+  state.openTabs = closed.tabs;
+  state.tabHistory = closed.history;
+  let next: OpenTab | null = null;
   if (wasActive) {
-    const next = state.openTabs[idx] ?? state.openTabs[idx - 1] ?? null;
+    next = closed.nextActiveAbsPath
+      ? state.openTabs.find((x) => x.absPath === closed.nextActiveAbsPath) ?? null
+      : null;
     syncStateFromTab(next);
     if (!next) {
       state.showViewerInCompact = false;
       syncCompactClass();
     }
   }
-  renderTreePane();
+  updateTreeSelectionDom(state.selectedPath);
   renderViewerPane();
   renderStatusbar();
+  if (wasActive && next) {
+    const restored = next;
+    requestAnimationFrame(() => restoreTabScroll(restored));
+  }
 }
 
 function closeTab(absPath: string, afterClose?: () => void): void {
@@ -716,7 +772,10 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   state.inlineOp = null;
   state.contextMenu = null;
   state.changedFiles = [];
+  openFileReqSeq++;
+  pendingOpen = null;
   state.openTabs = [];
+  state.tabHistory = [];
   syncStateFromTab(null);
   state.showViewerInCompact = false;
 
@@ -834,30 +893,56 @@ async function toggleDir(relPath: string): Promise<void> {
   }
 }
 
-async function revealAndOpenFile(relPath: string, highlightLine?: number): Promise<void> {
+async function revealAndOpenFile(
+  relPath: string,
+  highlightLine?: number,
+  opts: { preview?: boolean } = {},
+): Promise<void> {
   const parts = relPath.split('/').filter(Boolean);
   let cur = '';
+  let expandedChanged = false;
   for (let i = 0; i < parts.length - 1; i++) {
     cur = cur ? `${cur}/${parts[i]}` : parts[i];
-    state.expanded.add(cur);
+    if (!state.expanded.has(cur)) {
+      state.expanded.add(cur);
+      expandedChanged = true;
+    }
     if (!state.dirCache.has(cur)) {
+      expandedChanged = true;
       await loadDir(cur);
     }
   }
   state.selectedPath = relPath;
-  renderTreePane();
-  await openFileRel(relPath, { highlightLine });
+  if (expandedChanged && state.paneTab === 'files') {
+    renderTreePane();
+  } else {
+    updateTreeSelectionDom(relPath);
+  }
+  await openFileRel(relPath, { highlightLine, preview: opts.preview });
 }
 
 async function openFileRel(
   relPath: string,
-  opts: { maxBytes?: number; highlightLine?: number; forceReload?: boolean } = {},
+  opts: { maxBytes?: number; highlightLine?: number; forceReload?: boolean; preview?: boolean } = {},
 ): Promise<void> {
-  const existing = state.openTabs.find((tab) => tab.relPath === relPath);
-  if (existing && !opts.maxBytes && !opts.forceReload) {
-    activateTab(existing.absPath, { highlightLine: opts.highlightLine });
+  const preview = opts.preview ?? true;
+
+  // Coalesce double-clicks arriving while the initial single-click read_file is still in flight.
+  if (pendingOpen && pendingOpen.relPath === relPath && !opts.maxBytes && !opts.forceReload) {
+    if (!preview) pendingOpen.preview = false;
+    if (opts.highlightLine !== undefined) pendingOpen.highlightLine = opts.highlightLine;
     return;
   }
+
+  const existing = state.openTabs.find((tab) => tab.relPath === relPath);
+  if (existing && !opts.maxBytes && !opts.forceReload) {
+    activateTab(existing.absPath, { highlightLine: opts.highlightLine, keepOpen: !preview });
+    return;
+  }
+
+  const reqRoot = state.root;
+  const seq = ++openFileReqSeq;
+  pendingOpen = { seq, relPath, preview, highlightLine: opts.highlightLine };
 
   snapshotActiveTab();
   state.loadingFile = true;
@@ -868,52 +953,63 @@ async function openFileRel(
   try {
     const knownEntry = findEntryByRel(relPath);
     const res = await callAction<{ file: FileReadResult }>('read_file', {
-      root: state.root,
+      root: reqRoot,
       relPath,
       maxBytes: opts.maxBytes,
       knownIgnored: knownEntry ? knownEntry.ignored : undefined,
     });
+    if (seq !== openFileReqSeq || state.root !== reqRoot) return;
+    const finalPreview = pendingOpen?.seq === seq ? pendingOpen.preview : preview;
+    const finalHighlightLine = pendingOpen?.seq === seq ? pendingOpen.highlightLine : opts.highlightLine;
+    pendingOpen = null;
+
     const file = res.file;
     const defaultMode: ViewerMode =
       file.fileKind === 'text' && !file.readonly && !file.truncated ? 'edit' : 'code';
 
-    const existingIdx = state.openTabs.findIndex((tab) => tab.absPath === file.absPath);
+    const prevExisting = state.openTabs.find((tab) => tab.absPath === file.absPath);
     const nextTab: OpenTab = {
       absPath: file.absPath,
       relPath: file.relPath,
       name: file.name,
       ext: file.ext,
       file,
-      viewerMode: existingIdx >= 0 && opts.forceReload ? state.openTabs[existingIdx].viewerMode : defaultMode,
+      preview: prevExisting && opts.forceReload ? prevExisting.preview && finalPreview : finalPreview,
+      viewerMode: prevExisting && opts.forceReload ? prevExisting.viewerMode : defaultMode,
       editDraft: file.content ?? '',
       dirty: false,
-      highlightLine: opts.highlightLine,
+      highlightLine: finalHighlightLine,
       diffData: null,
       scrollTop: 0,
       selStart: 0,
       selEnd: 0,
-      cursorLine: opts.highlightLine ?? 1,
+      cursorLine: finalHighlightLine ?? 1,
       cursorCol: 1,
     };
-    if (existingIdx >= 0) {
-      state.openTabs[existingIdx] = nextTab;
-    } else {
-      state.openTabs.push(nextTab);
-    }
-    syncStateFromTab(nextTab);
+    const upserted = upsertTab(state.openTabs, nextTab);
+    state.openTabs = upserted.tabs;
+    const insertedTab = state.openTabs[upserted.index];
+    state.tabHistory = recordTabVisit(state.tabHistory, insertedTab.absPath, upserted.replacedAbsPath);
+    syncStateFromTab(insertedTab);
   } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err), 'err');
+    if (seq === openFileReqSeq) {
+      pendingOpen = null;
+      showToast(err instanceof Error ? err.message : String(err), 'err');
+    }
   } finally {
-    state.loadingFile = false;
-    renderTreePane();
-    renderViewerPane();
-    renderStatusbar();
-    requestAnimationFrame(() => {
-      elViewerPane.querySelector<HTMLElement>('.editor-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      if (opts.highlightLine) {
-        scrollViewerToLine(opts.highlightLine);
-      }
-    });
+    if (seq === openFileReqSeq) {
+      state.loadingFile = false;
+      updateTreeSelectionDom(state.selectedPath);
+      renderViewerPane();
+      renderStatusbar();
+      const hlLine = state.highlightLine;
+      requestAnimationFrame(() => {
+        elViewerPane.querySelector<HTMLElement>('.editor-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (hlLine) {
+          scrollViewerToLine(hlLine);
+        }
+      });
+    }
   }
 }
 
@@ -1384,7 +1480,7 @@ async function submitCreateEntry(kind: 'file' | 'dir', parentRel: string, name: 
     await refreshExpandedDirs(true);
     state.selectedPath = res.created.relPath;
     if (res.created.kind === 'file') {
-      await revealAndOpenFile(res.created.relPath);
+      await revealAndOpenFile(res.created.relPath, undefined, { preview: false });
     } else {
       state.expanded.add(res.created.relPath);
       await loadDir(res.created.relPath);
@@ -1449,6 +1545,7 @@ async function submitRenameEntry(entry: TreeEntry, newValue: string, isFullRelPa
         tab.file.name = tab.name;
         tab.file.ext = tab.ext;
         if (state.activeTabPath === oldAbs) state.activeTabPath = tab.absPath;
+        state.tabHistory = remapTabHistoryPath(state.tabHistory, oldAbs, tab.absPath);
       } else if (tab.relPath.startsWith(oldPrefix)) {
         const oldAbs = tab.absPath;
         const suffix = tab.relPath.slice(oldPrefix.length);
@@ -1457,6 +1554,7 @@ async function submitRenameEntry(entry: TreeEntry, newValue: string, isFullRelPa
         tab.file.relPath = tab.relPath;
         tab.file.absPath = tab.absPath;
         if (state.activeTabPath === oldAbs) state.activeTabPath = tab.absPath;
+        state.tabHistory = remapTabHistoryPath(state.tabHistory, oldAbs, tab.absPath);
       }
     }
     state.selectedPath = res.renamed.newRel;
@@ -2435,10 +2533,11 @@ function renderTabsBar(): string {
       const dirHint = showDir ? parentOf(tab.relPath) : '';
       const cls = ['editor-tab'];
       if (isActive) cls.push('active');
+      if (tab.preview) cls.push('preview');
       if (tab.dirty) cls.push('dirty');
       if (tab.file.ignored) cls.push('is-ignored');
       return `
-        <div class="${cls.join(' ')}" draggable="true" data-tab-abs="${escapeHtml(tab.absPath)}" data-tab-rel="${escapeHtml(tab.relPath)}" data-tip="${escapeHtml(msg.tipTabItem(tab.relPath, tab.dirty))}">
+        <div class="${cls.join(' ')}" draggable="true" data-tab-abs="${escapeHtml(tab.absPath)}" data-tab-rel="${escapeHtml(tab.relPath)}" data-tip="${escapeHtml(msg.tipTabItem(tab.relPath, tab.dirty, tab.preview))}">
           ${fileIconHtml(tab.name, tab.ext, 'file')}
           <span class="tab-name">${escapeHtml(tab.name)}</span>
           ${dirHint ? `<span class="tab-dir">${escapeHtml(dirHint)}</span>` : ''}
@@ -2792,11 +2891,20 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     if (activeTab) {
       activeTab.editDraft = state.editDraft;
       activeTab.dirty = state.dirty;
+      if (activeTab.preview) {
+        promoteTabToKept(activeTab.absPath);
+      }
     }
     updateHighlight();
     syncCursor();
     if (prevDirty !== state.dirty) {
-      elViewerPane.querySelector<HTMLElement>('.editor-tab.active')?.classList.toggle('dirty', state.dirty);
+      const activeTabEl = elViewerPane.querySelector<HTMLElement>('.editor-tab.active');
+      if (activeTabEl) {
+        activeTabEl.classList.toggle('dirty', state.dirty);
+        if (activeTab) {
+          activeTabEl.dataset.tip = t().tipTabItem(activeTab.relPath, state.dirty, activeTab.preview);
+        }
+      }
       const toolbar = elViewerPane.querySelector<HTMLElement>('.viewer-toolbar');
       if (toolbar) {
         const existingSave = toolbar.querySelector<HTMLButtonElement>('[data-vact="save"]');
@@ -3172,6 +3280,7 @@ function renderOverlay(): void {
             <button class="ctx-item" data-tab-ctx="close-others"><span class="ctx-left">${escapeHtml(msg.closeOtherTabs)}</span></button>
             <button class="ctx-item" data-tab-ctx="close-right"><span class="ctx-left">${escapeHtml(msg.closeTabsRight)}</span></button>
             <button class="ctx-item" data-tab-ctx="close-all"><span class="ctx-left">${escapeHtml(msg.closeAllTabs)}</span></button>
+            ${targetTab.preview ? `<div class="ctx-sep"></div><button class="ctx-item" data-tab-ctx="keep-open"><span class="ctx-left">${ICONS.check} ${escapeHtml(msg.keepTabOpen)}</span></button>` : ''}
             <div class="ctx-sep"></div>
             <button class="ctx-item" data-tab-ctx="attach-chat"><span class="ctx-left">${ICONS.chatAttach} ${escapeHtml(msg.attachToChat)}</span></button>
             ${citedCount > 0 ? `<button class="ctx-item danger" data-tab-ctx="clear-cited"><span class="ctx-left">${ICONS.close} ${escapeHtml(msg.clearCitedContext(citedCount))}</span></button>` : ''}
@@ -3566,7 +3675,12 @@ function mountShell(): void {
     if (flatItem) {
       const rel = flatItem.dataset.openRel!;
       const line = flatItem.dataset.openLine ? Number(flatItem.dataset.openLine) : undefined;
-      void revealAndOpenFile(rel, line);
+      const now = Date.now();
+      const isDbl =
+        ev.detail >= 2 ||
+        (lastFlatFileClick !== null && lastFlatFileClick.rel === rel && now - lastFlatFileClick.at < DBLCLICK_WINDOW_MS);
+      lastFlatFileClick = isDbl ? null : { rel, at: now };
+      void revealAndOpenFile(rel, line, { preview: !isDbl });
       return;
     }
 
@@ -3576,11 +3690,36 @@ function mountShell(): void {
       state.selectedPath = rel;
       const isDir = treeRow.dataset.isdir === '1';
       if (isDir) {
+        lastTreeFileClick = null;
         void toggleDir(rel);
       } else {
-        renderTreePane();
-        void openFileRel(rel);
+        const now = Date.now();
+        const isDbl =
+          ev.detail >= 2 ||
+          (lastTreeFileClick !== null && lastTreeFileClick.rel === rel && now - lastTreeFileClick.at < DBLCLICK_WINDOW_MS);
+        lastTreeFileClick = isDbl ? null : { rel, at: now };
+        updateTreeSelectionDom(rel);
+        void openFileRel(rel, { preview: !isDbl });
       }
+    }
+  });
+
+  // Double-click any file in tree, Changes, or Search to keep its tab open (VS Code behavior).
+  elTreePane.addEventListener('dblclick', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.closest('[data-row-act], .inline-input, button, input')) return;
+    const flatItem = target.closest<HTMLElement>('[data-open-rel]');
+    if (flatItem?.dataset.openRel) {
+      const rel = flatItem.dataset.openRel;
+      const line = flatItem.dataset.openLine ? Number(flatItem.dataset.openLine) : undefined;
+      lastFlatFileClick = null;
+      void revealAndOpenFile(rel, line, { preview: false });
+      return;
+    }
+    const treeRow = target.closest<HTMLElement>('.tree-row');
+    if (treeRow && treeRow.dataset.rel && treeRow.dataset.isdir !== '1') {
+      lastTreeFileClick = null;
+      void openFileRel(treeRow.dataset.rel, { preview: false });
     }
   });
 
@@ -3681,11 +3820,24 @@ function mountShell(): void {
             renderTreePane();
           }
         }
-      } else if (ev.key === 'Enter' && idx >= 0) {
+      } else if (ev.key === ' ' && idx >= 0) {
         ev.preventDefault();
         const cur = rows[idx].entry;
         if (isDirEntry(cur)) void toggleDir(cur.relPath);
-        else void openFileRel(cur.relPath);
+        else void openFileRel(cur.relPath, { preview: true });
+      } else if (ev.key === 'Enter' && idx >= 0) {
+        ev.preventDefault();
+        const cur = rows[idx].entry;
+        if (isDirEntry(cur)) {
+          void toggleDir(cur.relPath);
+        } else {
+          const keep =
+            ev.shiftKey ||
+            ev.ctrlKey ||
+            ev.metaKey ||
+            (state.openFile?.relPath === cur.relPath && Boolean(getActiveTab()?.preview));
+          void openFileRel(cur.relPath, { preview: !keep });
+        }
       } else if (ev.key === 'F2' && idx >= 0) {
         ev.preventDefault();
         startRename(rows[idx].entry);
@@ -3813,7 +3965,13 @@ function mountShell(): void {
 
     const tabEl = target.closest<HTMLElement>('.editor-tab[data-tab-abs]');
     if (tabEl?.dataset.tabAbs) {
-      activateTab(tabEl.dataset.tabAbs);
+      const absPath = tabEl.dataset.tabAbs;
+      const now = Date.now();
+      const isDbl =
+        ev.detail >= 2 ||
+        (lastTabClick !== null && lastTabClick.absPath === absPath && now - lastTabClick.at < DBLCLICK_WINDOW_MS);
+      lastTabClick = isDbl ? null : { absPath, at: now };
+      activateTab(absPath, { keepOpen: isDbl });
       return;
     }
 
@@ -3901,6 +4059,17 @@ function mountShell(): void {
       void openInNativeTab(file.absPath);
     } else if (act === 'load-full') {
       void openFileRel(file.relPath, { maxBytes: 2 * 1024 * 1024, forceReload: true });
+    }
+  });
+
+  // Double-click any preview tab in the tab bar to pin/keep it open.
+  elViewerPane.addEventListener('dblclick', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.closest('[data-tab-close]')) return;
+    const tabEl = target.closest<HTMLElement>('.editor-tab[data-tab-abs]');
+    if (tabEl?.dataset.tabAbs) {
+      lastTabClick = null;
+      activateTab(tabEl.dataset.tabAbs, { keepOpen: true });
     }
   });
 
@@ -4031,6 +4200,7 @@ function mountShell(): void {
       else if (act === 'close-others') closeTabsBatch(state.openTabs.filter((x) => x.absPath !== targetAbs).map((x) => x.absPath));
       else if (act === 'close-right') closeTabsBatch(state.openTabs.slice(idx + 1).map((x) => x.absPath));
       else if (act === 'close-all') closeTabsBatch(state.openTabs.map((x) => x.absPath));
+      else if (act === 'keep-open') promoteTabToKept(targetAbs);
       else if (act === 'attach-chat') attachFileToChat(tab.file, null);
       else if (act === 'clear-cited') void clearAllCitedContext();
       else if (act === 'copy-rel') void copyText(`@${tab.relPath}`);
