@@ -1,5 +1,5 @@
 /**
- * Transport interface and URI helpers for the FileTree MCP App UI.
+ * Transport interface and URI helpers for the FileTree UI (Sidecar & MCP App).
  */
 
 export interface ChatAttachPayload {
@@ -23,7 +23,7 @@ export interface TransportHandlers {
 }
 
 export interface FileTreeTransport {
-  readonly mode: 'mcp';
+  readonly mode: 'sidecar' | 'mcp';
   canAttachToChat(): boolean;
   canOpenNativeFile(): boolean;
   getAttachedCount(): number;
@@ -32,7 +32,7 @@ export interface FileTreeTransport {
   openNativeFile(absPath: string): Promise<boolean>;
   citeToChat(
     payload: ChatAttachPayload,
-  ): Promise<'attached' | 'updated' | 'already_present' | 'unsupported'>;
+  ): Promise<'attached' | 'updated' | 'already_present' | 'copied' | 'unsupported'>;
   setTabTitle(title: string | null): void;
   connect(handlers: TransportHandlers): Promise<void>;
 }

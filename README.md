@@ -5,28 +5,43 @@
   <p>
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/Antigravity-MCP_App-2563eb?style=flat">
+    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
     <img alt="release v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
-  <p><strong>Right-hand MCP App pane</strong> (pre-warmed) · <strong>VS Code tabs</strong> · <strong>Direct chat context pills</strong> · <strong>10 VS Code themes</strong></p>
+  <p><strong>Instant SSR Sidecar right pane</strong> · <strong>Git branch switcher</strong> · <strong>VS Code tabs</strong> · <strong>10 VS Code themes</strong></p>
 </div>
 
 FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
-(MCP App + Skill). It opens in the right-hand auxiliary pane (`aux_pane`) or
-full-page sidebar (`global`) with pre-warmed bootstrap caching, authentic
-`.gitignore` dimming and italics, VS Code-style vector icons and tabs, 35+
-language syntax highlighting, immediate inline editing, sequential chat context
-citations (including right-click on selected code), Git diff inspection, fast
-search, and full file management.
+(persistent Sidecar + MCP App + Skill). Its right-hand auxiliary pane
+(`aux_pane`) runs as a persistent Sidecar with Frame-1 SSR and immutable
+browser-cached assets for instant opening even over Remote SSH, while the
+full-page sidebar (`global`) and agent tool run via MCP App. It provides
+authentic `.gitignore` dimming and italics, interactive Git branch switching
+(with clean non-Git folder handling), VS Code-style vector icons and tabs, 35+
+language syntax highlighting, immediate inline editing, delayed bilingual hover
+tooltips, chat citations, Git diff inspection, fast search, and full file
+management.
 
 ## Highlights
 
-- **Fast right-pane &amp; full-page MCP App**: single self-contained classic
-  IIFE bundle (`ui/dist/app.html`, zero heavy editor/framework libraries) paired
-  with a pre-warmed local MCP server (`< 5 ms` warm bootstrap) exposing both
-  `aux_pane` and `global` entrypoints.
+- **Instant right-pane Sidecar + full-page MCP App**:
+  - Right-hand `aux_pane` runs as a persistent Antigravity Sidecar
+    (`restart_policy: "always"` — auto-starts when Antigravity launches),
+    serving content-hashed immutable CSS/JS assets (`Cache-Control: immutable`)
+    plus a tiny Frame-1 SSR HTML shell (`~15 KiB`, forever stale-while-revalidate
+    cache, active-only theme &amp; locale) inside a cached hosted frame for
+    instant opening over local or Remote SSH.
+  - Left-hand `global` sidebar and programmatic agent tool (`open_file_explorer`)
+    run over the pre-warmed local stdio MCP App server.
+- **Git branch switcher &amp; graceful non-Git workspace UI**:
+  - Click the top-bar branch pill or bottom-left status-bar branch button to
+    search, switch local or remote tracking branches, or create a new branch
+    from `HEAD`, with unsaved-edit guards and automatic open-tab reload.
+  - Non-Git directories cleanly display a subtle `No Git` indicator, hide the
+    irrelevant `Changes` tab, and keep every file browsing/editing feature
+    working smoothly.
 - **Authentic Git-ignore styling**: evaluates every expanded directory via
   `git check-ignore --stdin -z`, faithfully honoring nested `.gitignore`,
   negated `!pattern` rules, `.git/info/exclude`, global `core.excludesFile`,
@@ -137,8 +152,8 @@ agy plugin install ./FileTree
 
 ## Privacy &amp; safety
 
-- Everything runs locally over stdio MCP with zero telemetry, analytics, or
-  outbound network calls, and opens no listening network ports.
+- Everything runs locally (loopback-only Sidecar bound to `127.0.0.1` + stdio
+  MCP server) with zero telemetry, analytics, or outbound network calls.
 - All file operations enforce workspace root containment, reject NUL bytes and
   path traversal (`..`), refuse deletion of `/` or `$HOME`, preserve symlinks on
   write, use atomic writes with `mtime` conflict detection, and cap binary/large

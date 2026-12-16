@@ -39,59 +39,25 @@ import {
 } from './git.js';
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
 import { renderCsvTablePreview, renderDiffHtml, renderMarkdownPreview } from './preview.js';
-import type { DirListing, UserPrefs } from './types.js';
+import {
+  BOOT_PLACEHOLDER,
+  compactBootstrapForSsr,
+  FOLDER_SVGS_PLACEHOLDER,
+  I18N_PLACEHOLDER,
+  loadUiAssetsSync,
+  selectActiveSsrAssets,
+  serializeInlineJson,
+  THEME_CSS_PLACEHOLDER,
+  type UiAssetsBundle,
+} from './ssr.js';
+import type { UserPrefs } from './types.js';
 
 const APP_URI = 'ui://filetree/app.html';
-const THEME_CSS_PLACEHOLDER = '/*__FILETREE_THEME_CSS__*/';
-const I18N_PLACEHOLDER = '/*__FILETREE_I18N__*/null';
-const FOLDER_SVGS_PLACEHOLDER = '/*__FILETREE_FOLDER_SVGS__*/null';
-const BOOT_PLACEHOLDER = '/*__FILETREE_BOOT__*/null';
-
-interface UiAssetsBundle {
-  codeThemes: Record<string, string>;
-  folderThemes: Record<string, string>;
-  allThemesCss: string;
-  folderStyles: Record<string, [string, string]>;
-  i18n: Record<'zh' | 'en', unknown>;
-}
-
-function serializeInlineJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
-/**
- * Strip redundant absPath prefixes from root entries when inlining SSR JSON;
- * the client reconstructs `absPath = root + '/' + relPath` in <0.1 ms.
- */
-function compactBootstrapForSsr(payload: Record<string, unknown>, stale: boolean): Record<string, unknown> {
-  const listing = payload.listing as DirListing | undefined;
-  if (!listing || !Array.isArray(listing.entries)) {
-    return stale ? { ...payload, _stale: true } : payload;
-  }
-  const compactEntries = listing.entries.map((e) => {
-    const copy: Record<string, unknown> = { ...e };
-    delete copy.absPath;
-    return copy;
-  });
-  return {
-    ...payload,
-    ...(stale ? { _stale: true } : {}),
-    listing: { ...listing, entries: compactEntries },
-  };
-}
 
 const PANE_META = {
   ui: { resourceUri: APP_URI },
   'com.google.antigravity/ui': {
-    entrypoints: [
-      { type: 'aux_pane', title: 'FileTree' },
-      { type: 'global', title: 'FileTree' },
-    ],
+    entrypoints: [{ type: 'global', title: 'FileTree' }],
   },
 } as const;
 
@@ -157,19 +123,11 @@ export function createFileTreeServer(dataDir: string): McpServer {
     cachedDefaultHtml = null;
   }
 
-  try {
-    cachedUiAssets = JSON.parse(fsSync.readFileSync(DEFAULT_ASSETS_PATH, 'utf8')) as UiAssetsBundle;
-  } catch {
-    cachedUiAssets = null;
-  }
+  cachedUiAssets = loadUiAssetsSync(DEFAULT_ASSETS_PATH);
 
   function loadUiAssets(): UiAssetsBundle | null {
     if (cachedUiAssets) return cachedUiAssets;
-    try {
-      cachedUiAssets = JSON.parse(fsSync.readFileSync(DEFAULT_ASSETS_PATH, 'utf8')) as UiAssetsBundle;
-    } catch {
-      cachedUiAssets = null;
-    }
+    cachedUiAssets = loadUiAssetsSync(DEFAULT_ASSETS_PATH);
     return cachedUiAssets;
   }
 
@@ -349,24 +307,16 @@ export function createFileTreeServer(dataDir: string): McpServer {
       const activePrefs: UserPrefs = (bootPayload?.prefs as UserPrefs | undefined) ?? (await prefsStore.load());
       const assets = loadUiAssets();
 
-      if (assets && html.includes(THEME_CSS_PLACEHOLDER)) {
-        const activeThemeCss =
-          (assets.codeThemes[activePrefs.codeTheme] || '') +
-          (assets.folderThemes[activePrefs.folderTheme] || '');
-        html = html.replace(THEME_CSS_PLACEHOLDER, () => activeThemeCss);
-      }
-
-      if (assets && html.includes(I18N_PLACEHOLDER)) {
-        const lang = activePrefs.lang === 'en' ? 'en' : 'zh';
-        const rawLocale = assets.i18n[lang] ?? assets.i18n.zh;
-        html = html.replace(I18N_PLACEHOLDER, () => serializeInlineJson({ lang, raw: rawLocale }));
-      }
-
-      if (assets && html.includes(FOLDER_SVGS_PLACEHOLDER)) {
-        const style = activePrefs.folderStyle || 'material';
-        const pair = assets.folderStyles[style];
-        if (pair && style !== 'material' && style !== 'minimal') {
-          html = html.replace(FOLDER_SVGS_PLACEHOLDER, () => serializeInlineJson({ [style]: pair }));
+      if (assets) {
+        const active = selectActiveSsrAssets(assets, activePrefs);
+        if (html.includes(THEME_CSS_PLACEHOLDER)) {
+          html = html.replace(THEME_CSS_PLACEHOLDER, () => active.activeThemeCss);
+        }
+        if (html.includes(I18N_PLACEHOLDER)) {
+          html = html.replace(I18N_PLACEHOLDER, () => serializeInlineJson(active.i18n));
+        }
+        if (active.folderSvgs && html.includes(FOLDER_SVGS_PLACEHOLDER)) {
+          html = html.replace(FOLDER_SVGS_PLACEHOLDER, () => serializeInlineJson(active.folderSvgs));
         }
       }
 

@@ -140,6 +140,7 @@ export interface Messages {
   toastCopied: string;
   toastAttached: (name: string) => string;
   toastAttachedUpdated: (name: string) => string;
+  toastCitedCopied: (name: string) => string;
   toastAttachUnsupported: string;
   toastNativeUnsupported: string;
   statusItems: (count: number) => string;
@@ -273,6 +274,7 @@ export function buildMessages(raw: RawLocale): Messages {
     toastDeleted: (relPath: string) => fmt(s.toastDeleted, relPath),
     toastAttached: (name: string) => fmt(s.toastAttached, name),
     toastAttachedUpdated: (name: string) => fmt(s.toastAttachedUpdated, name),
+    toastCitedCopied: (name: string) => fmt(s.toastCitedCopied, name),
     statusItems: (count: number) => fmt(s.statusItems, count),
     statusLines: (count: number) => fmt(s.statusLines, count),
     statusCursor: (line: number, col: number) => fmt(s.statusCursor, line, col),

@@ -5,19 +5,24 @@
   <p>
     <img alt="Linux 与 macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/Antigravity-MCP_App-2563eb?style=flat">
+    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
     <img alt="版本 v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>
-  <p><strong>右侧辅助栏 MCP App 预热秒开</strong> · <strong>VS Code 多标签页</strong> · <strong>直接引用到对话输入框</strong> · <strong>10 套 VS Code 主题</strong></p>
+  <p><strong>右侧 Sidecar 极限秒开</strong> · <strong>Git 分支切换</strong> · <strong>VS Code 多标签页</strong> · <strong>10 套 VS Code 主题</strong></p>
 </div>
 
-FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（MCP App + Skill），同时提供右侧辅助栏（`aux_pane`）与左侧全页（`global`）入口，支持预热缓存秒开、基于真实 Git 规则的忽略文件虚化斜体、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、选中代码右键直接引用到对话输入框、Git Diff 查看、全局搜索与完整的文件管理功能。
+FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（常驻 Sidecar + MCP App + Skill）。右侧辅助栏（`aux_pane`）采用 Antigravity 原生常驻 Sidecar + 首帧 SSR + 不可变哈希静态资源缓存，即使在远程 SSH 下也能秒开；左侧全页视图（`global`）与 Agent 调用入口由本地 stdio MCP 提供。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
 
 ## 核心亮点
 
-- **右侧辅助栏与全页双入口预热秒开**：单文件内联经典 IIFE 界面（无重型编辑器或前端框架依赖），配合启动即预热的本地 MCP 服务端（热缓存首屏 `< 5 ms`），同时注册 `aux_pane` 右侧栏与 `global` 左侧栏入口。
+- **右侧辅助栏 Sidecar 极限秒开 + 左侧全页 MCP App**：
+  - 右侧 `aux_pane` 运行在常驻 Sidecar（`restart_policy: "always"`，随 Antigravity 启动自动拉起并常驻预热），静态 JS/CSS 使用带内容哈希的不可变强缓存（`Cache-Control: immutable`），每次仅传输约 `15 KiB` 的首帧 SSR HTML（仅内联当前主题与当前语言 + 永久 SWR 内存缓存），配合宿主复用缓存 iframe，实现本地与远程 SSH 下的极限秒开。
+  - 左侧全页视图（`global`）与 Agent 工具（`open_file_explorer`）由预热常驻的本地 stdio MCP 服务端提供。
+- **Git 分支切换与非 Git 目录优雅兼容**：
+  - 点击顶栏或左下角状态栏的分支胶囊即可搜索、切换本地/远程跟踪分支，或直接基于 `HEAD` 新建分支，内置未保存编辑保护与已开标签页自动刷新。
+  - 打开普通本地目录（非 Git 仓库）时清晰展示「非 Git」标识、自动隐藏「变更」页签，所有浏览、编辑、搜索与文件操作照常可用。
 - **精准 Git Ignore 视觉处理**：按展开目录懒加载执行 `git check-ignore --stdin -z`，原生遵循多级 `.gitignore`、反向 `!pattern` 规则、`.git/info/exclude`、全局 `core.excludesFile` 以及已跟踪文件例外（同时兼容符号链接工作区与 macOS `/var` 路径）。
   - 可实时切换 **虚化显示**（自定义透明度、斜体开关、可选柔焦模糊且悬停恢复清晰）、**隐藏忽略** 或 **正常显示**。
   - 打开被忽略文件时，顶部信息栏自动显示命中的具体忽略规则（`来源文件:行号:模式`）。
@@ -77,7 +82,7 @@ agy plugin install ./FileTree
 
 ## 隐私与安全
 
-- 完全通过本地 stdio MCP 运行，不监听任何网络端口，无任何遥测、统计或外部网络请求。
+- 全部在本地运行（Sidecar 仅绑定 `127.0.0.1` 回环地址 + 本地 stdio MCP），无任何遥测、统计或外部网络请求。
 - 所有文件操作均校验工作区路径边界，拦截 NUL 字符与 `..` 路径穿越，禁止删除 `/` 或 `$HOME`，写入时保护符号链接不破坏原链接，采用原子写入与 `mtime` 磁盘冲突检测，并对二进制与大文件做安全截断保护。
 - 用户偏好以 `0600` 权限原子持久化在 Antigravity 分配的插件数据目录（`${PLUGIN_DATA}`）中。
 

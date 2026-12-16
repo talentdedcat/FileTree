@@ -1,7 +1,7 @@
 /**
  * FileTree frontend controller.
  *
- * Pure TypeScript + fine-grained DOM rendering over the MCP App transport.
+ * Pure TypeScript + fine-grained DOM rendering over the Sidecar or MCP App transport.
  * Zero framework overhead, exact Git-ignore visual styling, lazy tree browsing,
  * search, live editing, VS Code-style tabs, and chat citation.
  */
@@ -1402,7 +1402,7 @@ function flashCitedToolbarButton(): void {
 
 async function runAttachPayload(
   payload: ChatAttachPayload,
-): Promise<'attached' | 'updated' | 'already_present' | 'unsupported' | 'error'> {
+): Promise<'attached' | 'updated' | 'already_present' | 'copied' | 'unsupported' | 'error'> {
   const refText = buildCopyRefText(payload);
   const displayLabel = payload.lineRange
     ? `${payload.name}:L${payload.lineRange[0]}-${payload.lineRange[1]}`
@@ -1416,6 +1416,10 @@ async function runAttachPayload(
     } else if (outcome === 'updated') {
       void writeClipboardSilent(refText);
       showToast(t().toastAttachedUpdated(displayLabel), 'ok');
+      flashCitedToolbarButton();
+    } else if (outcome === 'copied') {
+      await writeClipboardSilent(refText);
+      showToast(t().toastCitedCopied(displayLabel), 'ok');
       flashCitedToolbarButton();
     } else if (outcome === 'already_present') {
       showToast(t().toastAlreadyCited(displayLabel), 'info', 1800);
@@ -1451,7 +1455,7 @@ function buildCopyRefText(payload: Pick<ChatAttachPayload, 'relPath' | 'selectio
 function attachFileToChat(
   file: FileReadResult,
   explicitSel?: { text: string; lineRange?: [number, number] } | null,
-): Promise<'attached' | 'updated' | 'already_present' | 'unsupported' | 'error'> {
+): Promise<'attached' | 'updated' | 'already_present' | 'copied' | 'unsupported' | 'error'> {
   const sel = explicitSel !== undefined ? explicitSel : state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
   return runAttachPayload({
     absPath: file.absPath,
@@ -1656,7 +1660,7 @@ function updateSelectionFloat(): void {
     const capturedSel = sel;
     void attachFileToChat(capturedFile, capturedSel).then((outcome) => {
       if (elSelFloat !== btn) return;
-      if (outcome === 'attached' || outcome === 'updated') {
+      if (outcome === 'attached' || outcome === 'updated' || outcome === 'copied') {
         btn.classList.add('cited');
         btn.innerHTML = `${ICONS.check}<span>${escapeHtml(t().floatCiteLabel(capturedSel.lineRange))}</span>`;
         selFloatHideTimer = setTimeout(() => hideSelectionFloat(), 380);
@@ -3907,7 +3911,7 @@ function mountShell(): void {
 }
 
 // ---------------------------------------------------------------------------
-// App bootstrap over MCP App transport
+// App bootstrap over Sidecar or MCP App transport
 // ---------------------------------------------------------------------------
 
 export async function startFileTreeApp(transport: FileTreeTransport): Promise<void> {

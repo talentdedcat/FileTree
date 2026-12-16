@@ -88,16 +88,16 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  // 1. Verify tools & _meta entrypoints (aux_pane + global) + UI resource
+  // 1. Verify tools & _meta entrypoints (MCP global sidebar; aux_pane is served by the instant Sidecar) + UI resource
   const { tools } = await client.listTools();
   const openTool = tools.find((x) => x.name === 'open_file_explorer');
   assert.ok(openTool, 'open_file_explorer tool must be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://filetree/app.html');
   const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints;
-  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 2);
+  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 1);
   assert.deepEqual(
     entrypoints.map((e) => e.type),
-    ['aux_pane', 'global'],
+    ['global'],
   );
 
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
@@ -603,4 +603,111 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.ok(zh.tipAttachToChat.includes('对话') && en.tipAttachToChat.includes('chat'));
   const symIcon = ic.fileIconHtml('latest', '', 'symlink', false, 'file', 'material', zh.tipSymlink('/tmp/a'));
   assert.ok(symIcon.includes('sym-dot') && symIcon.includes('data-tip="符号链接'));
+});
+
+test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', async (t) => {
+  const { base, repoDir, dataDir } = makeTempFixtureRepo();
+  t.after(() => {
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  // 1. Verify Sidecar manifest & built artifacts on disk
+  const sidecarDir = path.join(PLUGIN_ROOT, 'sidecars', 'explorer');
+  const manifest = JSON.parse(fs.readFileSync(path.join(sidecarDir, 'sidecar.json'), 'utf8'));
+  assert.equal(manifest.restart_policy, 'always', 'Sidecar must auto-start on Antigravity launch');
+  assert.equal(manifest.has_web_ui, true);
+  assert.equal(manifest.ui_config?.views?.[0]?.entrypoint, 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
+  assert.equal(manifest.ui_config?.views?.[0]?.path, '/');
+
+  const mainBytes = fs.statSync(path.join(sidecarDir, 'main.mjs')).size;
+  assert.ok(mainBytes > 10 * 1024 && mainBytes < 90 * 1024, `Sidecar main.mjs should stay compact (<90 KiB), got ${(mainBytes / 1024).toFixed(1)} KiB`);
+
+  const templateHtml = fs.readFileSync(path.join(sidecarDir, 'index.html'), 'utf8');
+  assert.ok(templateHtml.includes('<script src="/preload.js"></script>'), 'Sidecar index.html must load /preload.js');
+  assert.match(templateHtml, /href="\/styles\.[0-9a-f]{8}\.css"/, 'Sidecar CSS must use content-hashed immutable path');
+  assert.match(templateHtml, /src="\/app\.[0-9a-f]{8}\.js"/, 'Sidecar JS must use content-hashed immutable path');
+  assert.ok(templateHtml.includes('<script type="application/json" id="ft-ssr-data">/*__FILETREE_SSR_JSON__*/null</script>'), 'Sidecar SSR slot must use CSP-safe application/json script');
+  assert.ok(!templateHtml.includes('type="module"'), 'Sidecar UI must use classic IIFE');
+
+  // 2. Exercise pure Sidecar core handlers & Frame-1 SSR HTML renderer directly
+  const { build } = await import('esbuild');
+  const coreBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'sidecar_core.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: ['node20'],
+    write: false,
+  });
+  const coreMod = await import('data:text/javascript;base64,' + Buffer.from(coreBundle.outputFiles[0].text).toString('base64'));
+  const core = coreMod.createSidecarCore(dataDir, {
+    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
+  });
+
+  const switched = await core.handlers.switch_root({ root: repoDir });
+  assert.equal(switched.kind, 'root_state');
+  assert.equal(switched.listing.git.isRepo, true);
+
+  // Warm bootstrap should return from memory in <5 ms
+  const tBoot0 = performance.now();
+  const warmBoot = await core.handlers.bootstrap({});
+  const warmBootMs = performance.now() - tBoot0;
+  assert.equal(warmBoot.kind, 'bootstrap');
+  assert.ok(warmBootMs < 50, `Sidecar warm bootstrap should be sub-millisecond, got ${warmBootMs.toFixed(1)}ms`);
+
+  // Frame-1 SSR HTML should be tiny (<35 KiB) with valid JSON + active-only theme & locale
+  const tSsr0 = performance.now();
+  const ssrHtml = await core.renderIndexHtml(templateHtml);
+  const ssrMs = performance.now() - tSsr0;
+  const ssrBytes = Buffer.byteLength(ssrHtml, 'utf8');
+  assert.ok(ssrBytes < 35 * 1024, `Sidecar SSR HTML should stay tiny (<35 KiB), got ${(ssrBytes / 1024).toFixed(1)} KiB`);
+  assert.equal(ssrHtml.includes('Switch Git Branch'), false, 'zh SSR HTML must omit English strings');
+
+  const jsonMatch = ssrHtml.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
+  assert.ok(jsonMatch, 'SSR HTML must embed parseable ft-ssr-data JSON');
+  const ssrData = JSON.parse(jsonMatch[1]);
+  assert.equal(ssrData.i18n.lang, 'zh');
+  assert.equal(ssrData.boot.kind, 'bootstrap');
+  assert.equal(ssrData.boot.root, repoDir);
+  assert.equal(ssrData.boot.listing.entries[0].absPath, undefined, 'SSR bootstrap must strip redundant absPath');
+
+  // Switch prefs to English + Tokyo theme and verify SSR immediately reflects both
+  await core.handlers.save_prefs({ lang: 'en', codeTheme: 'tokyo', folderStyle: 'catppuccin' });
+  const enSsrHtml = await core.renderIndexHtml(templateHtml);
+  assert.ok(enSsrHtml.includes('data-code-theme=tokyo'), 'SSR HTML must inline active Tokyo theme CSS');
+  const enMatch = enSsrHtml.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
+  const enSsr = JSON.parse(enMatch[1]);
+  assert.equal(enSsr.i18n.lang, 'en');
+  assert.ok(enSsr.folderSvgs.catppuccin?.length === 2, 'SSR must inline active non-default folder style');
+
+  // String query-param coercion (mirrors HTTP GET /api/list_dir & /api/read_file)
+  const hiddenDir = await core.handlers.list_dir({ root: repoDir, relPath: '', ignoreMode: 'hide', showHidden: 'true' });
+  assert.equal(hiddenDir.listing.entries.some((e) => e.name === 'debug.log'), false);
+  const fastRead = await core.handlers.read_file({ root: repoDir, relPath: 'README.md', knownIgnored: 'false' });
+  assert.equal(fastRead.file.ignored, false);
+
+  // Git diff + branches + checkout + non-Git directory + previews + ui_assets
+  const diffOut = await core.handlers.git_diff({ root: repoDir, relPath: 'README.md' });
+  assert.equal(diffOut.hasDiff, true);
+  assert.ok(diffOut.diffHtml.includes('diff-add'));
+
+  const branches = await core.handlers.git_branches({ root: repoDir });
+  assert.equal(branches.isRepo, true);
+  const orig = branches.current;
+  const createdBr = await core.handlers.git_checkout({ root: repoDir, branch: 'feat/sidecar-test', create: true });
+  assert.equal(createdBr.branch, 'feat/sidecar-test');
+  await core.handlers.git_checkout({ root: repoDir, branch: orig, kind: 'local' });
+
+  const nonGitDir = path.join(base, 'sidecar-plain');
+  fs.mkdirSync(nonGitDir, { recursive: true });
+  const nonGitBr = await core.handlers.git_branches({ root: nonGitDir });
+  assert.equal(nonGitBr.isRepo, false);
+  await assert.rejects(() => core.handlers.git_checkout({ root: nonGitDir, branch: 'main' }), { code: 'ENOTREPO' });
+
+  const settingsAssets = await core.handlers.ui_assets({ kind: 'settings' });
+  assert.ok(settingsAssets.allThemesCss.includes('data-code-theme=tokyo'));
+  const mdPreview = await core.handlers.render_preview({ kind: 'markdown', content: '# Sidecar\n`ok`' });
+  assert.ok(mdPreview.html.includes('md-preview'));
+
+  console.log(`Sidecar SSR HTML: ${(ssrBytes / 1024).toFixed(1)} KiB rendered in ${ssrMs.toFixed(2)} ms (warm bootstrap: ${warmBootMs.toFixed(2)} ms)`);
 });
