@@ -250,7 +250,7 @@ export function readRepoMetaSignature(repoRoot: string): { head: string; sig: st
 /**
  * Quickly inspect whether a directory (or an ancestor) has a .git marker on disk.
  */
-function hasGitMarkerUpwards(dirPath: string): boolean {
+export function hasGitMarkerUpwards(dirPath: string): boolean {
   let cur = path.resolve(dirPath);
   for (let i = 0; i < 32; i++) {
     if (fs.existsSync(path.join(cur, '.git'))) return true;
@@ -401,6 +401,13 @@ export async function getGitStatus(dirPath: string, forceRefresh = false): Promi
   }
 
   const res = await runGit(repo.repoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (res.code !== 0 && !readRepoMetaSignature(repo.repoRoot)) {
+    invalidateGitCache(repo.repoRoot);
+    return {
+      repo: { isRepo: false, repoRoot: '', branch: '', isDetached: false },
+      snapshot: null,
+    };
+  }
   const files = new Map<string, GitStatusBadge>();
   const dirs = new Map<string, GitStatusKind>();
   let changedCount = 0;

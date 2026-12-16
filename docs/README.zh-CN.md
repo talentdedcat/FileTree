@@ -6,7 +6,7 @@
     <img alt="Linux 与 macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
-    <img alt="版本 v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
+    <img alt="版本 v1.2.0" src="https://img.shields.io/badge/release-v1.2.0-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>
@@ -20,7 +20,8 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 - **右侧辅助栏 Sidecar 极限秒开 + 左侧全页 MCP App**：
   - 右侧 `aux_pane` 运行在常驻 Sidecar（`restart_policy: "always"`，随 Antigravity 启动自动拉起并常驻预热），静态 JS/CSS 使用带内容哈希的不可变强缓存（`Cache-Control: immutable`），每次仅传输约 `15 KiB` 的首帧 SSR HTML（仅内联当前主题与当前语言 + 永久 SWR 内存缓存），配合宿主复用缓存 iframe，实现本地与远程 SSH 下的极限秒开。
   - 左侧全页视图（`global`）与 Agent 工具（`open_file_explorer`）由预热常驻的本地 stdio MCP 服务端提供。
-- **Git 分支切换与非 Git 目录优雅兼容**：
+- **实时 Git 同步、分支切换与非 Git 目录优雅兼容**：
+  - 基于 `.git` 元数据指纹（`HEAD`、当前 ref、`index`、`refs`、`.gitignore`）与零闪烁前台静默同步，终端执行 `git checkout / add / commit / reset / init` 或 Agent 改文件后，分支、变更计数、树徽章（`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`）、「变更」页与 `Diff` 视图自动实时更新。
   - 点击顶栏或左下角状态栏的分支胶囊即可搜索、切换本地/远程跟踪分支，或直接基于 `HEAD` 新建分支，内置未保存编辑保护与已开标签页自动刷新。
   - 打开普通本地目录（非 Git 仓库）时清晰展示「非 Git」标识、自动隐藏「变更」页签，所有浏览、编辑、搜索与文件操作照常可用。
 - **精准 Git Ignore 视觉处理**：按展开目录懒加载执行 `git check-ignore --stdin -z`，原生遵循多级 `.gitignore`、反向 `!pattern` 规则、`.git/info/exclude`、全局 `core.excludesFile` 以及已跟踪文件例外（同时兼容符号链接工作区与 macOS `/var` 路径）。
@@ -36,7 +37,7 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
   - 内置 **Markdown** 实时预览（含代码块语言标题条）、**CSV / TSV** 粘性表头表格视图、**图片画廊**（实时 `W × H px` 分辨率 + 棋盘格/浅底/深底切换）、二进制文件卡片、Git **变更** 标签页、行内 **Diff** 视图及可点击路径面包屑。
 - **完整文件管理与零指令上下文粘贴**：
   - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、在 Antigravity 原生标签页打开（`↗`）、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
-  - **按次引用到对话输入框 & 选区右上角悬浮小标**：通过 Antigravity 官方 `updateModelContext` 接口，点击文件/文件夹引用按钮、右键选中代码，或直接点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可把路径/代码片段按次加入 Gemini 输入框上方，不自动发指令、不常亮残留、不重复添加。
+  - **按次引用、选区悬浮小标与原生拖拽**：点击文件/文件夹引用按钮、右键选中代码，或点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可把路径/代码片段同步引用并自动复制 `@相对路径`（绝不发指令）；也支持直接将文件、标签页或面包屑拖入对话框。
 
 ## 环境要求
 

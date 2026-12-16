@@ -555,8 +555,10 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.equal(hl.getLanguageDisplayName('.sv', 'top.sv'), 'SystemVerilog');
   assert.equal(hl.getLanguageDisplayName('.rs', 'lib.rs'), 'Rust');
 
-  // Markdown fenced code block language aliases & header bar (python, typescript, rust)
-  const mdPreview = prev.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
+  // Markdown fenced code block language aliases & inline code underscore protection (__init__.py)
+  const mdPreview = prev.renderMarkdownPreview('Use `__init__.py` and `a * b * c`.\n```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
+  assert.ok(mdPreview.includes('<code>__init__.py</code>'), 'inline code spans must not convert __ to <strong>');
+  assert.ok(mdPreview.includes('<code>a * b * c</code>'), 'inline code spans must not convert * to <em>');
   assert.ok(mdPreview.includes('tok-kw') && mdPreview.includes('tok-fn') && mdPreview.includes('tok-num'));
   assert.ok(mdPreview.includes('md-code-block') && mdPreview.includes('md-code-lang'));
 

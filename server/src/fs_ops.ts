@@ -477,12 +477,12 @@ export async function writeFileEntry(
   }
 
   const newStat = await fs.stat(absPath);
-  const repo = await detectGitRepo(root, false);
-  if (repo.isRepo) invalidateGitCache(repo.repoRoot);
-  const { snapshot } = await getGitStatus(root, true);
+  const prevRepo = await detectGitRepo(root, false);
+  if (prevRepo.isRepo) invalidateGitCache(prevRepo.repoRoot);
+  const { repo: nextRepo, snapshot } = await getGitStatus(root, true);
   let gitStatus = undefined;
-  if (repo.isRepo && snapshot) {
-    const repoRel = repoRelativePosix(repo.repoRoot, absPath);
+  if (nextRepo.isRepo && snapshot) {
+    const repoRel = repoRelativePosix(nextRepo.repoRoot, absPath);
     if (repoRel) gitStatus = snapshot.files.get(repoRel);
   }
 

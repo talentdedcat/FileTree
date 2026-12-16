@@ -6,7 +6,7 @@
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
-    <img alt="release v1.1.0" src="https://img.shields.io/badge/release-v1.1.0-1683c7?style=flat">
+    <img alt="release v1.2.0" src="https://img.shields.io/badge/release-v1.2.0-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
@@ -35,7 +35,8 @@ management.
     instant opening over local or Remote SSH.
   - Left-hand `global` sidebar and programmatic agent tool (`open_file_explorer`)
     run over the pre-warmed local stdio MCP App server.
-- **Git branch switcher &amp; graceful non-Git workspace UI**:
+- **Live Git synchronization, branch switching &amp; graceful non-Git workspace UI**:
+  - `.git` metadata fingerprinting (`HEAD`, active ref, `index`, `refs`, `.gitignore`) paired with zero-flicker foreground sync keeps branches, changed counts, tree badges (`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`), `Changes`, and open `Diff` views automatically in sync with external terminal or agent Git commands.
   - Click the top-bar branch pill or bottom-left status-bar branch button to
     search, switch local or remote tracking branches, or create a new branch
     from `HEAD`, with unsaved-edit guards and automatic open-tab reload.
@@ -93,12 +94,12 @@ management.
     Antigravity file tab (`↗`), safe delete (recursive confirmation showing
     child count), and `Ctrl/Cmd+P` fuzzy filename (`git ls-files`) + text
     content (`git grep -z`) search.
-  - **One-shot sequential chat context pills &amp; floating selection chip**:
+  - **One-shot chat citations, floating selection chip &amp; native drag-and-drop**:
     clicking the citation button on files/folders, right-clicking selected code,
     or clicking the floating **`Cite Lstart–end`** chip at the top-right corner
-    of any code selection appends each item directly into the chat composer via
-    Antigravity's `updateModelContext` API (never sending a command and never
-    leaving sticky highlights).
+    of any code selection cites the path/range (never sending a command) and
+    copies `@relPath` + optional snippet to clipboard; files, tabs, and
+    breadcrumbs can also be dragged straight into chat.
 
 ## Requirements
 

@@ -1,7 +1,7 @@
 {
   "name": "filetree",
   "displayName": "FileTree",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Lightweight, Git-aware file explorer for Antigravity with instant SSR Sidecar right-pane loading, gitignore dimming/italics, Git branch switching, VS Code Material icons & 10 full-surface themes, 35+ language highlighting, inline editing, diff, and search.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

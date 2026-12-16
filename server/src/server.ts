@@ -34,6 +34,7 @@ import {
   explainGitIgnore,
   getGitDiff,
   getGitStatus,
+  hasGitMarkerUpwards,
   listChangedFilesUnderRoot,
   listGitBranches,
   readRepoMetaSignature,
@@ -124,7 +125,10 @@ export function createFileTreeServer(dataDir: string): McpServer {
   let cachedUiAssets: UiAssetsBundle | null = null;
 
   function isWarmGitMetaStale(): boolean {
-    if (!warmBootstrap || !warmBootstrap.repoRoot) return false;
+    if (!warmBootstrap) return false;
+    if (!warmBootstrap.repoRoot) {
+      return hasGitMarkerUpwards(warmBootstrap.root);
+    }
     const curSig = readRepoMetaSignature(warmBootstrap.repoRoot)?.sig ?? '';
     return curSig !== warmBootstrap.gitMetaSig;
   }
