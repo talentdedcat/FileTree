@@ -104,6 +104,8 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(appTools.some((x) => x.name === 'app_bootstrap'), 'app_bootstrap fallback must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_branches'), 'app_git_branches must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_checkout'), 'app_git_checkout must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_ui_assets'), 'app_ui_assets must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_render_preview'), 'app_render_preview must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
   assert.equal(appTools.some((x) => x.name === 'app_download_entry'), false, 'download tool must not be registered');
   assert.ok(appTools.length >= 11, 'expected all app-only tools');
@@ -118,9 +120,11 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
 
   const diskHtml = fs.readFileSync(path.join(PLUGIN_ROOT, 'ui', 'dist', 'app.html'), 'utf8');
   assert.ok(diskHtml.includes('window.__FILETREE_BOOT__=/*__FILETREE_BOOT__*/null;'), 'disk app.html must keep clean SSR placeholder');
+  assert.ok(diskHtml.includes('window.__FILETREE_I18N__=/*__FILETREE_I18N__*/null;'), 'disk app.html must keep clean i18n placeholder');
+  assert.ok(diskHtml.includes('/*__FILETREE_THEME_CSS__*/'), 'disk app.html must keep clean active-theme CSS slot');
   assert.ok(
-    Buffer.byteLength(diskHtml, 'utf8') < 250 * 1024,
-    `UI HTML on disk should stay ultra-light (<250 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+    Buffer.byteLength(diskHtml, 'utf8') < 195 * 1024,
+    `UI HTML shell on disk should stay ultra-light (<195 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
   );
 
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
@@ -129,9 +133,11 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(html.includes('.sel-float-btn') && html.includes('.just-cited'), 'UI HTML must include floating cite chip and transient flash styles');
   assert.ok(html.includes('.ft-tooltip') && html.includes('data-tip'), 'UI HTML must include delayed bilingual tooltip support');
   assert.ok(html.includes('.branch-popover') && html.includes('.not-git'), 'UI HTML must include Git branch switcher and non-Git indicator styles');
+  assert.ok(html.includes('window.__FILETREE_I18N__={"lang":"zh"'), 'resources/read must inline ONLY the active language pack');
+  assert.equal(html.includes('Switch Git Branch'), false, 'zh-specialized HTML must omit unused English strings');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 300 * 1024, `Served UI HTML (with SSR boot) should stay compact (<300 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
+  assert.ok(Buffer.byteLength(html, 'utf8') < 220 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay ultra-light (<220 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
@@ -216,6 +222,35 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   });
   assert.equal(diffRes.structuredContent.hasDiff, true);
   assert.ok(diffRes.structuredContent.diff.includes('+Modified line.'));
+  assert.ok(diffRes.structuredContent.diffHtml.includes('diff-add'), 'app_git_diff must return pre-rendered diffHtml');
+
+  // Verify lazy UI assets and server-side Markdown/CSV preview tools
+  const settingsAssets = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'settings' } });
+  assert.ok(settingsAssets.structuredContent.allThemesCss.includes('data-code-theme=tokyo'));
+  assert.ok(settingsAssets.structuredContent.folderStyles.catppuccin?.length === 2);
+
+  const enAsset = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'lang', lang: 'en' } });
+  assert.equal(enAsset.structuredContent.lang, 'en');
+  assert.equal(enAsset.structuredContent.raw.s.branchPopoverTitle, 'Switch Git Branch');
+
+  const mdRender = await client.callTool({
+    name: 'app_render_preview',
+    arguments: { kind: 'markdown', content: '# Title\n```python\ndef f(): return 1\n```' },
+  });
+  assert.ok(mdRender.structuredContent.html.includes('md-preview') && mdRender.structuredContent.html.includes('tok-kw'));
+
+  const csvRender = await client.callTool({
+    name: 'app_render_preview',
+    arguments: { kind: 'csv', content: 'a,b\n1,2\n' },
+  });
+  assert.ok(csvRender.structuredContent.html.includes('csv-table'));
+
+  // Fast-path file read skipping git check-ignore when caller passes knownIgnored: false
+  const fastRead = await client.callTool({
+    name: 'app_read_file',
+    arguments: { root: repoDir, relPath: 'README.md', knownIgnored: false },
+  });
+  assert.equal(fastRead.structuredContent.file.ignored, false);
 
   // 4b. Verify Git branch listing, creation, switching, and validation
   const branchesInit = await client.callTool({
@@ -456,8 +491,20 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     format: 'esm',
     write: false,
   });
+  const previewBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'preview.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
   const icBundle = await build({
     entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'icons.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
+  const fsStylesBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'folder_styles.ts')],
     bundle: true,
     format: 'esm',
     write: false,
@@ -468,9 +515,21 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     format: 'esm',
     write: false,
   });
+  const localesBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'i18n_locales.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
   const hl = await import('data:text/javascript;base64,' + Buffer.from(hlBundle.outputFiles[0].text).toString('base64'));
+  const prev = await import('data:text/javascript;base64,' + Buffer.from(previewBundle.outputFiles[0].text).toString('base64'));
   const ic = await import('data:text/javascript;base64,' + Buffer.from(icBundle.outputFiles[0].text).toString('base64'));
+  const fsStyles = await import('data:text/javascript;base64,' + Buffer.from(fsStylesBundle.outputFiles[0].text).toString('base64'));
   const i18n = await import('data:text/javascript;base64,' + Buffer.from(i18nBundle.outputFiles[0].text).toString('base64'));
+  const locales = await import('data:text/javascript;base64,' + Buffer.from(localesBundle.outputFiles[0].text).toString('base64'));
+  ic.installFolderStyleSvgs(fsStyles.FOLDER_STYLE_SVGS);
+  i18n.installLocale('zh', locales.ZH_RAW);
+  i18n.installLocale('en', locales.EN_RAW);
 
   // Python multi-line docstring, # comments, string containing #, function & constant tokens
   const pyLines = hl.highlightLines(
@@ -496,12 +555,12 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.equal(hl.getLanguageDisplayName('.rs', 'lib.rs'), 'Rust');
 
   // Markdown fenced code block language aliases & header bar (python, typescript, rust)
-  const mdPreview = hl.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
+  const mdPreview = prev.renderMarkdownPreview('```python\ndef hello():\n  return True\n```\n```typescript\nconst n = 1;\n```');
   assert.ok(mdPreview.includes('tok-kw') && mdPreview.includes('tok-fn') && mdPreview.includes('tok-num'));
   assert.ok(mdPreview.includes('md-code-block') && mdPreview.includes('md-code-lang'));
 
   // CSV/TSV preview table and Linguist accent color
-  const csvHtml = hl.renderCsvTablePreview('name,note\n"Alice, Jr.",<script>\nBob,42\n', false);
+  const csvHtml = prev.renderCsvTablePreview('name,note\n"Alice, Jr.",<script>\nBob,42\n', false);
   assert.ok(csvHtml.includes('csv-table') && csvHtml.includes('Alice, Jr.') && csvHtml.includes('&lt;script&gt;'));
   assert.equal(hl.getLanguageAccentColor('.py', 'main.py').toLowerCase(), '#3572a5');
   assert.equal(hl.getLanguageAccentColor('.ts', 'index.ts').toLowerCase(), '#3178c6');

@@ -19,6 +19,7 @@ export interface TransportHandlers {
   onError: (msg: string) => void;
   onCapabilitiesChange: () => void;
   onAttachedChange: () => void;
+  onStaleRefresh?: () => void;
 }
 
 export interface FileTreeTransport {

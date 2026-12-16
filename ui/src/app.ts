@@ -10,14 +10,11 @@ import {
   escapeHtml,
   getLanguageAccentColor,
   getLanguageDisplayName,
-  renderCsvTablePreview,
-  renderDiffHtml,
   renderEditorHighlightHtml,
   renderHighlightedCode,
-  renderMarkdownPreview,
 } from './highlight.js';
-import { getMessages, type Messages } from './i18n.js';
-import { fileIconHtml, getFolderBaseSvg, ICONS, renderFolderPreviewSvg } from './icons.js';
+import { getMessages, hasLocale, installLocale, type Messages, type RawLocale } from './i18n.js';
+import { fileIconHtml, getFolderBaseSvg, ICONS, installFolderStyleSvgs, renderFolderPreviewSvg } from './icons.js';
 import { pathToFileUri, type ChatAttachPayload, type FileTreeTransport } from './transport.js';
 import type {
   ChangedFileItem,
@@ -57,7 +54,9 @@ interface OpenTab {
   editDraft: string;
   dirty: boolean;
   highlightLine?: number;
-  diffData: { relPath: string; hasDiff: boolean; diff: string; truncated: boolean } | null;
+  diffData: { relPath: string; hasDiff: boolean; diff: string; diffHtml?: string; truncated: boolean } | null;
+  previewHtml?: string;
+  previewSig?: string;
   scrollTop: number;
   selStart: number;
   selEnd: number;
@@ -170,8 +169,10 @@ const state = {
   cursorLine: 1,
   cursorCol: 1,
   highlightLine: undefined as number | undefined,
-  diffData: null as { relPath: string; hasDiff: boolean; diff: string; truncated: boolean } | null,
+  diffData: null as { relPath: string; hasDiff: boolean; diff: string; diffHtml?: string; truncated: boolean } | null,
   loadingDiff: false,
+  previewHtml: null as string | null,
+  loadingPreview: false,
   settingsOpen: false,
   branchOpen: false,
   branchAnchor: 'top' as 'top' | 'bottom',
@@ -193,6 +194,54 @@ const state = {
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
+let settingsAssetsPromise: Promise<void> | null = null;
+
+function ensureSettingsAssetsLoaded(): Promise<void> {
+  if (settingsAssetsPromise) return settingsAssetsPromise;
+  settingsAssetsPromise = callAction<{
+    allThemesCss?: string;
+    folderStyles?: Partial<Record<FolderStyle, [string, string]>>;
+  }>('ui_assets', { kind: 'settings' })
+    .then((res) => {
+      if (res.allThemesCss && !document.getElementById('ft-extra-themes')) {
+        const styleEl = document.createElement('style');
+        styleEl.id = 'ft-extra-themes';
+        const baseStyle = document.getElementById('ft-base-css') as HTMLStyleElement | null;
+        if (baseStyle?.nonce) styleEl.nonce = baseStyle.nonce;
+        styleEl.textContent = res.allThemesCss;
+        document.head.appendChild(styleEl);
+      }
+      if (res.folderStyles) {
+        installFolderStyleSvgs(res.folderStyles);
+      }
+      if (state.settingsOpen) renderOverlay();
+    })
+    .catch(() => {
+      settingsAssetsPromise = null;
+    });
+  return settingsAssetsPromise;
+}
+
+async function ensureLocaleLoaded(lang: 'zh' | 'en'): Promise<void> {
+  if (hasLocale(lang)) return;
+  try {
+    const res = await callAction<{ lang: 'zh' | 'en'; raw: RawLocale }>('ui_assets', { kind: 'lang', lang });
+    if (res.raw) installLocale(res.lang || lang, res.raw);
+  } catch {
+    // Keep existing locale if fetch fails.
+  }
+}
+
+function hydrateListingAbsPaths(root: string, listing: DirListing | undefined): DirListing | undefined {
+  if (!listing || !Array.isArray(listing.entries)) return listing;
+  const prefix = root.replace(/\/+$/, '');
+  for (const entry of listing.entries) {
+    if (!entry.absPath && entry.relPath) {
+      entry.absPath = `${prefix}/${entry.relPath}`;
+    }
+  }
+  return listing;
+}
 
 // DOM container refs
 let elShell!: HTMLDivElement;
@@ -387,6 +436,8 @@ function syncStateFromTab(tab: OpenTab | null): void {
     state.editDraft = '';
     state.dirty = false;
     state.diffData = null;
+    state.previewHtml = null;
+    state.loadingPreview = false;
     state.highlightLine = undefined;
     state.cursorLine = 1;
     state.cursorCol = 1;
@@ -398,6 +449,8 @@ function syncStateFromTab(tab: OpenTab | null): void {
   state.editDraft = tab.editDraft;
   state.dirty = tab.dirty;
   state.diffData = tab.diffData;
+  state.previewHtml = tab.previewHtml ?? null;
+  state.loadingPreview = false;
   state.highlightLine = tab.highlightLine;
   state.cursorLine = tab.cursorLine;
   state.cursorCol = tab.cursorCol;
@@ -601,7 +654,7 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   const root = String(payload.root || '');
   const workspaces = (payload.workspaces as WorkspaceItem[]) || [];
   const prefs = { ...DEFAULT_PREFS, ...((payload.prefs as Partial<UserPrefs>) || {}) };
-  const listing = payload.listing as DirListing;
+  const listing = hydrateListingAbsPaths(root, payload.listing as DirListing | undefined);
   const initialFileRel = typeof payload.initialFileRel === 'string' ? payload.initialFileRel : '';
 
   // When SSR preboot already rendered this exact root, merge fresh server state
@@ -765,10 +818,12 @@ async function openFileRel(
   renderViewerPane();
   renderStatusbar();
   try {
+    const knownEntry = findEntryByRel(relPath);
     const res = await callAction<{ file: FileReadResult }>('read_file', {
       root: state.root,
       relPath,
       maxBytes: opts.maxBytes,
+      knownIgnored: knownEntry ? knownEntry.ignored : undefined,
     });
     const file = res.file;
     const defaultMode: ViewerMode =
@@ -875,7 +930,7 @@ async function loadCurrentDiff(): Promise<void> {
   state.loadingDiff = true;
   renderViewerPane();
   try {
-    const res = await callAction<{ relPath: string; hasDiff: boolean; diff: string; truncated: boolean }>(
+    const res = await callAction<{ relPath: string; hasDiff: boolean; diff: string; diffHtml?: string; truncated: boolean }>(
       'git_diff',
       { root: state.root, relPath: file.relPath },
     );
@@ -885,6 +940,41 @@ async function loadCurrentDiff(): Promise<void> {
     showToast(err instanceof Error ? err.message : String(err), 'err');
   } finally {
     state.loadingDiff = false;
+    renderViewerPane();
+  }
+}
+
+async function loadCurrentPreview(kind: 'markdown' | 'csv' | 'tsv'): Promise<void> {
+  const file = state.openFile;
+  if (!file) return;
+  const mode: ViewerMode = kind === 'markdown' ? 'preview' : 'table';
+  state.viewerMode = mode;
+  const activeTab = getActiveTab();
+  if (activeTab) activeTab.viewerMode = mode;
+
+  const content = state.editDraft;
+  const sig = `${kind}\0${content.length}\0${content.slice(0, 128)}\0${content.slice(-128)}`;
+  if (activeTab && activeTab.previewSig === sig && activeTab.previewHtml !== undefined) {
+    state.previewHtml = activeTab.previewHtml;
+    state.loadingPreview = false;
+    renderViewerPane();
+    return;
+  }
+
+  state.loadingPreview = true;
+  renderViewerPane();
+  try {
+    const res = await callAction<{ html: string }>('render_preview', { kind, content });
+    if (state.openFile?.absPath !== file.absPath) return;
+    state.previewHtml = res.html ?? '';
+    if (activeTab && activeTab.absPath === file.absPath) {
+      activeTab.previewHtml = state.previewHtml;
+      activeTab.previewSig = sig;
+    }
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : String(err), 'err');
+  } finally {
+    state.loadingPreview = false;
     renderViewerPane();
   }
 }
@@ -1067,6 +1157,9 @@ async function runSearch(): Promise<void> {
 
 async function updatePrefs(patch: Partial<UserPrefs>, reloadTree = false): Promise<void> {
   prefsDirtyLocally = true;
+  if (patch.lang) {
+    await ensureLocaleLoaded(patch.lang);
+  }
   state.prefs = { ...state.prefs, ...patch };
   applyStyleVars();
 
@@ -2268,16 +2361,20 @@ function renderViewerPane(): void {
       </div>
     `;
   } else if (state.viewerMode === 'preview' && isMarkdown) {
-    bodyHtml = `<div class="viewer-body">${renderMarkdownPreview(state.editDraft)}</div>`;
+    bodyHtml = state.loadingPreview
+      ? `<div class="empty-state">${escapeHtml(msg.loading)}</div>`
+      : `<div class="viewer-body">${state.previewHtml ?? ''}</div>`;
   } else if (state.viewerMode === 'table' && isCsv) {
-    bodyHtml = renderCsvTablePreview(state.editDraft, file.ext === '.tsv');
+    bodyHtml = state.loadingPreview
+      ? `<div class="empty-state">${escapeHtml(msg.loading)}</div>`
+      : state.previewHtml ?? '';
   } else if (state.viewerMode === 'diff') {
     if (state.loadingDiff) {
       bodyHtml = `<div class="empty-state">${escapeHtml(msg.loading)}</div>`;
     } else if (!state.diffData?.hasDiff) {
       bodyHtml = `<div class="empty-state">${escapeHtml(msg.noDiffNotice)}</div>`;
     } else {
-      bodyHtml = `<div class="code-view">${renderDiffHtml(state.diffData.diff)}</div>`;
+      bodyHtml = `<div class="code-view">${state.diffData.diffHtml || `<pre>${escapeHtml(state.diffData.diff)}</pre>`}</div>`;
     }
   } else if (canEdit) {
     const highlightHtml = useHighlightOverlay
@@ -3015,6 +3112,7 @@ function mountShell(): void {
       state.settingsOpen = !state.settingsOpen;
       state.branchOpen = false;
       state.contextMenu = null;
+      if (state.settingsOpen) void ensureSettingsAssetsLoaded();
       renderTopbar();
       renderStatusbar();
       renderOverlay();
@@ -3429,15 +3527,23 @@ function mountShell(): void {
       renderViewerPane();
       renderStatusbar();
     } else if (act === 'toggle-md-preview') {
-      state.viewerMode = state.viewerMode === 'preview' ? (isFileEditable(file) ? 'edit' : 'code') : 'preview';
-      const activeTab = getActiveTab();
-      if (activeTab) activeTab.viewerMode = state.viewerMode;
-      renderViewerPane();
+      if (state.viewerMode === 'preview') {
+        state.viewerMode = isFileEditable(file) ? 'edit' : 'code';
+        const activeTab = getActiveTab();
+        if (activeTab) activeTab.viewerMode = state.viewerMode;
+        renderViewerPane();
+      } else {
+        void loadCurrentPreview('markdown');
+      }
     } else if (act === 'toggle-table-preview') {
-      state.viewerMode = state.viewerMode === 'table' ? (isFileEditable(file) ? 'edit' : 'code') : 'table';
-      const activeTab = getActiveTab();
-      if (activeTab) activeTab.viewerMode = state.viewerMode;
-      renderViewerPane();
+      if (state.viewerMode === 'table') {
+        state.viewerMode = isFileEditable(file) ? 'edit' : 'code';
+        const activeTab = getActiveTab();
+        if (activeTab) activeTab.viewerMode = state.viewerMode;
+        renderViewerPane();
+      } else {
+        void loadCurrentPreview(file.ext === '.tsv' ? 'tsv' : 'csv');
+      }
     } else if (act === 'toggle-diff') {
       if (state.viewerMode === 'diff') {
         state.viewerMode = isFileEditable(file) ? 'edit' : 'code';
@@ -3831,11 +3937,13 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
     onCapabilitiesChange: () => {
       state.canUpdateContext = transport.canAttachToChat();
       state.canOpenNative = transport.canOpenNativeFile();
-      renderTreePane();
-      renderViewerPane();
+      if (state.openFile) renderViewerPane();
     },
     onAttachedChange: () => {
       if (state.contextMenu) renderOverlay();
+    },
+    onStaleRefresh: () => {
+      if (state.root) void loadDir('', { forceGitRefresh: true });
     },
   });
 

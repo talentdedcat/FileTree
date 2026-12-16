@@ -199,117 +199,133 @@ async function isExistingDir(dirPath: string): Promise<boolean> {
   }
 }
 
-const WORKSPACES_CACHE_TTL_MS = 20_000;
+const WORKSPACES_FRESH_TTL_MS = 30_000;
 let cachedWorkspaces: { at: number; key: string; items: WorkspaceItem[] } | null = null;
+let inFlightWorkspaces: Promise<WorkspaceItem[]> | null = null;
 
 /**
  * Discover Antigravity workspaces from ~/.gemini/config/projects/*.json
  * merged with pinned, recent, and process working directory candidates.
+ * Uses indefinite stale-while-revalidate so repeated opens never block on disk I/O.
  */
 export async function discoverWorkspaces(prefs: UserPrefs): Promise<WorkspaceItem[]> {
   const cacheKey = `${prefs.pinnedRoots.join('|')}\0${prefs.recentRoots.join('|')}`;
-  if (cachedWorkspaces && cachedWorkspaces.key === cacheKey && Date.now() - cachedWorkspaces.at < WORKSPACES_CACHE_TTL_MS) {
+  if (cachedWorkspaces && cachedWorkspaces.key === cacheKey) {
+    if (Date.now() - cachedWorkspaces.at >= WORKSPACES_FRESH_TTL_MS && !inFlightWorkspaces) {
+      void scanWorkspaces(prefs, cacheKey).catch(() => {});
+    }
     return cachedWorkspaces.items;
   }
+  if (inFlightWorkspaces) return inFlightWorkspaces;
+  return scanWorkspaces(prefs, cacheKey);
+}
 
-  const byPath = new Map<string, WorkspaceItem>();
-  const projectsDir = path.join(os.homedir(), '.gemini', 'config', 'projects');
+async function scanWorkspaces(prefs: UserPrefs, cacheKey: string): Promise<WorkspaceItem[]> {
+  const task = (async (): Promise<WorkspaceItem[]> => {
+    const byPath = new Map<string, WorkspaceItem>();
+    const projectsDir = path.join(os.homedir(), '.gemini', 'config', 'projects');
 
-  try {
-    const files = await fs.readdir(projectsDir);
-    await Promise.all(
-      files
-        .filter((f) => f.endsWith('.json'))
-        .map(async (file) => {
-          try {
-            const raw = await fs.readFile(path.join(projectsDir, file), 'utf8');
-            const doc = JSON.parse(raw) as {
-              id?: string;
-              name?: string;
-              projectResources?: {
-                resources?: Array<{
-                  gitFolder?: { folderUri?: string; defaultBranch?: string };
-                  localFolder?: { folderUri?: string };
-                  folderUri?: string;
-                }>;
+    try {
+      const files = await fs.readdir(projectsDir);
+      await Promise.all(
+        files
+          .filter((f) => f.endsWith('.json'))
+          .map(async (file) => {
+            try {
+              const raw = await fs.readFile(path.join(projectsDir, file), 'utf8');
+              const doc = JSON.parse(raw) as {
+                id?: string;
+                name?: string;
+                projectResources?: {
+                  resources?: Array<{
+                    gitFolder?: { folderUri?: string; defaultBranch?: string };
+                    localFolder?: { folderUri?: string };
+                    folderUri?: string;
+                  }>;
+                };
               };
-            };
-            const resources = doc.projectResources?.resources ?? [];
-            for (const res of resources) {
-              const uri = res.gitFolder?.folderUri ?? res.localFolder?.folderUri ?? res.folderUri ?? '';
-              const fsPath = uriToFsPath(uri);
-              if (!fsPath) continue;
-              const resolved = path.resolve(fsPath);
-              const exists = await isExistingDir(resolved);
-              if (!byPath.has(resolved)) {
-                byPath.set(resolved, {
-                  id: doc.id || resolved,
-                  name: doc.name || path.basename(resolved) || resolved,
-                  path: resolved,
-                  source: 'antigravity',
-                  exists,
-                  defaultBranch: res.gitFolder?.defaultBranch,
-                });
+              const resources = doc.projectResources?.resources ?? [];
+              for (const res of resources) {
+                const uri = res.gitFolder?.folderUri ?? res.localFolder?.folderUri ?? res.folderUri ?? '';
+                const fsPath = uriToFsPath(uri);
+                if (!fsPath) continue;
+                const resolved = path.resolve(fsPath);
+                const exists = await isExistingDir(resolved);
+                if (!byPath.has(resolved)) {
+                  byPath.set(resolved, {
+                    id: doc.id || resolved,
+                    name: doc.name || path.basename(resolved) || resolved,
+                    path: resolved,
+                    source: 'antigravity',
+                    exists,
+                    defaultBranch: res.gitFolder?.defaultBranch,
+                  });
+                }
               }
+            } catch {
+              // Skip malformed project manifests quietly.
             }
-          } catch {
-            // Skip malformed project manifests quietly.
-          }
-        }),
-    );
-  } catch {
-    // ~/.gemini/config/projects may not exist in minimal environments.
-  }
+          }),
+      );
+    } catch {
+      // ~/.gemini/config/projects may not exist in minimal environments.
+    }
 
-  for (const pinned of prefs.pinnedRoots) {
-    const resolved = path.resolve(pinned);
-    if (!byPath.has(resolved)) {
-      byPath.set(resolved, {
-        id: `pinned:${resolved}`,
-        name: path.basename(resolved) || resolved,
-        path: resolved,
-        source: 'pinned',
-        exists: await isExistingDir(resolved),
+    for (const pinned of prefs.pinnedRoots) {
+      const resolved = path.resolve(pinned);
+      if (!byPath.has(resolved)) {
+        byPath.set(resolved, {
+          id: `pinned:${resolved}`,
+          name: path.basename(resolved) || resolved,
+          path: resolved,
+          source: 'pinned',
+          exists: await isExistingDir(resolved),
+        });
+      }
+    }
+
+    for (const recent of prefs.recentRoots) {
+      const resolved = path.resolve(recent);
+      if (!byPath.has(resolved)) {
+        byPath.set(resolved, {
+          id: `recent:${resolved}`,
+          name: path.basename(resolved) || resolved,
+          path: resolved,
+          source: 'recent',
+          exists: await isExistingDir(resolved),
+        });
+      }
+    }
+
+    const cwd = path.resolve(process.cwd());
+    const geminiInternalPrefix = path.resolve(os.homedir(), '.gemini') + path.sep;
+    if (!cwd.startsWith(geminiInternalPrefix) && !byPath.has(cwd) && (await isExistingDir(cwd))) {
+      byPath.set(cwd, {
+        id: `cwd:${cwd}`,
+        name: path.basename(cwd) || cwd,
+        path: cwd,
+        source: 'cwd',
+        exists: true,
       });
     }
-  }
 
-  for (const recent of prefs.recentRoots) {
-    const resolved = path.resolve(recent);
-    if (!byPath.has(resolved)) {
-      byPath.set(resolved, {
-        id: `recent:${resolved}`,
-        name: path.basename(resolved) || resolved,
-        path: resolved,
-        source: 'recent',
-        exists: await isExistingDir(resolved),
-      });
-    }
-  }
-
-  const cwd = path.resolve(process.cwd());
-  const geminiInternalPrefix = path.resolve(os.homedir(), '.gemini') + path.sep;
-  if (!cwd.startsWith(geminiInternalPrefix) && !byPath.has(cwd) && (await isExistingDir(cwd))) {
-    byPath.set(cwd, {
-      id: `cwd:${cwd}`,
-      name: path.basename(cwd) || cwd,
-      path: cwd,
-      source: 'cwd',
-      exists: true,
+    const priority = { pinned: 0, antigravity: 1, recent: 2, cwd: 3 };
+    const items = [...byPath.values()].sort((a, b) => {
+      const aPinned = prefs.pinnedRoots.includes(a.path) ? 0 : 1;
+      const bPinned = prefs.pinnedRoots.includes(b.path) ? 0 : 1;
+      if (aPinned !== bPinned) return aPinned - bPinned;
+      if (a.exists !== b.exists) return a.exists ? -1 : 1;
+      if (priority[a.source] !== priority[b.source]) return priority[a.source] - priority[b.source];
+      return a.name.localeCompare(b.name);
     });
-  }
-
-  const priority = { pinned: 0, antigravity: 1, recent: 2, cwd: 3 };
-  const items = [...byPath.values()].sort((a, b) => {
-    const aPinned = prefs.pinnedRoots.includes(a.path) ? 0 : 1;
-    const bPinned = prefs.pinnedRoots.includes(b.path) ? 0 : 1;
-    if (aPinned !== bPinned) return aPinned - bPinned;
-    if (a.exists !== b.exists) return a.exists ? -1 : 1;
-    if (priority[a.source] !== priority[b.source]) return priority[a.source] - priority[b.source];
-    return a.name.localeCompare(b.name);
+    cachedWorkspaces = { at: Date.now(), key: cacheKey, items };
+    return items;
+  })().finally(() => {
+    if (inFlightWorkspaces === task) inFlightWorkspaces = null;
   });
-  cachedWorkspaces = { at: Date.now(), key: cacheKey, items };
-  return items;
+
+  inFlightWorkspaces = task;
+  return task;
 }
 
 /**

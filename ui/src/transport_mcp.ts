@@ -32,6 +32,8 @@ const ACTION_TO_TOOL: Record<string, string> = {
   git_checkout: 'app_git_checkout',
   explain_ignore: 'app_explain_ignore',
   save_prefs: 'app_save_prefs',
+  ui_assets: 'app_ui_assets',
+  render_preview: 'app_render_preview',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -201,6 +203,7 @@ export function createMcpTransport(): FileTreeTransport {
 
       // Consume server-inlined warm bootstrap payload immediately on Frame 1 (0 ms wait).
       const preboot = (window as unknown as { __FILETREE_BOOT__?: Record<string, unknown> | null }).__FILETREE_BOOT__;
+      const prebootWasStale = Boolean(preboot && preboot._stale);
       if (preboot && (preboot.kind === 'bootstrap' || preboot.kind === 'root_state')) {
         receivedBootstrap = true;
         (window as unknown as { __FILETREE_BOOT__?: null }).__FILETREE_BOOT__ = null;
@@ -240,6 +243,12 @@ export function createMcpTransport(): FileTreeTransport {
       canSendMessage = Boolean(caps?.message);
       handlers.onCapabilitiesChange();
 
+      // If Frame 1 rendered from a stale warm snapshot (e.g. after hours idle), silently
+      // refresh the root listing & Git status now without interrupting user interaction.
+      if (prebootWasStale) {
+        handlers.onStaleRefresh?.();
+      }
+
       // Only self-bootstrap via RPC if neither SSR preboot nor ontoolresult populated the tree.
       const triggerFallbackBootstrap = async () => {
         if (receivedBootstrap) return;
@@ -262,9 +271,9 @@ export function createMcpTransport(): FileTreeTransport {
           if (!receivedToolInput) {
             void triggerFallbackBootstrap();
           } else {
-            setTimeout(() => void triggerFallbackBootstrap(), 600);
+            setTimeout(() => void triggerFallbackBootstrap(), 250);
           }
-        }, 80);
+        }, 20);
       }
     },
   };

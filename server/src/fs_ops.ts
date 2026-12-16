@@ -303,7 +303,7 @@ export async function listDirectory(rawRoot: string, relPath = '', opts: ListDir
 export async function readFileEntry(
   rawRoot: string,
   relPath: string,
-  opts: { maxBytes?: number } = {},
+  opts: { maxBytes?: number; knownIgnored?: boolean } = {},
 ): Promise<FileReadResult> {
   const root = validateRootDir(rawRoot);
   const { absPath, normRel } = resolveInsideRoot(root, relPath);
@@ -330,8 +330,9 @@ export async function readFileEntry(
       const repoRel = repoRelativePosix(repo.repoRoot, absPath);
       if (!repoRel) return { gitStatus: undefined, ignored: false, ignoreRule: undefined };
       const gitStatus = snapshot?.files.get(repoRel);
-      // Tracked/modified files cannot be gitignored; skip check-ignore spawn for them.
-      if (gitStatus && gitStatus.kind !== 'untracked') {
+      // Skip git check-ignore spawn when the caller already verified from the tree that the entry is not ignored,
+      // or when Git status confirms it is tracked.
+      if (opts.knownIgnored === false || (gitStatus && gitStatus.kind !== 'untracked')) {
         return { gitStatus, ignored: false, ignoreRule: undefined };
       }
       const ignoreRule = await explainGitIgnore(repo.repoRoot, absPath, false);

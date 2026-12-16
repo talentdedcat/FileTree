@@ -12,6 +12,7 @@ const PROTOCOL_VERSION = '2026-01-26';
 export interface HostContext {
   theme?: 'light' | 'dark';
   styles?: { variables?: Record<string, string | undefined> };
+  containerDimensions?: { maxHeight?: number; height?: number; width?: number; maxWidth?: number };
   [key: string]: unknown;
 }
 
@@ -200,6 +201,10 @@ export class McpAppBridge {
     this.hostCapabilities = initResult?.hostCapabilities;
     this.hostContext = initResult?.hostContext;
     this.notify('ui/notifications/initialized', {});
-    this.setupSizeChangedNotifications();
+    // Auto-resize only applies to inline chat cards; side pane and global views ignore reported
+    // heights, so skip ResizeObserver and forced layout reflows there.
+    if (this.hostContext?.containerDimensions?.maxHeight !== undefined) {
+      this.setupSizeChangedNotifications();
+    }
   }
 }

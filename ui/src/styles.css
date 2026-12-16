@@ -123,6 +123,7 @@
   }
 }
 
+/* @CODE_THEMES_START */
 /* Catppuccin (Latte Light / Mocha Dark) */
 :root[data-code-theme="catppuccin"] {
   --bg-1: #eff1f5;
@@ -581,6 +582,7 @@
   --tok-key: #9ccfd8;
   --tok-op: #3e8fb0;
 }
+/* @CODE_THEMES_END */
 
 /* Curated VS Code Extension Folder Palettes (6 switchable palettes) */
 /* 1. Material Icon Theme (default — cohesive balanced tones) */
@@ -620,6 +622,7 @@
   --fd-data: #26a69a;
   --fd-util: #ba68c8;
 }
+/* @FOLDER_THEMES_START */
 /* 2. Tokyo Vivid */
 :root[data-folder-theme="vibrant"] {
   --fd-default: #5b9cf6;
@@ -715,6 +718,7 @@
   --fd-data: #7b8ba1;
   --fd-util: #8493a8;
 }
+/* @FOLDER_THEMES_END */
 
 * {
   box-sizing: border-box;

@@ -38,9 +38,22 @@ import {
   listGitBranches,
 } from './git.js';
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
+import { renderCsvTablePreview, renderDiffHtml, renderMarkdownPreview } from './preview.js';
+import type { DirListing, UserPrefs } from './types.js';
 
 const APP_URI = 'ui://filetree/app.html';
+const THEME_CSS_PLACEHOLDER = '/*__FILETREE_THEME_CSS__*/';
+const I18N_PLACEHOLDER = '/*__FILETREE_I18N__*/null';
+const FOLDER_SVGS_PLACEHOLDER = '/*__FILETREE_FOLDER_SVGS__*/null';
 const BOOT_PLACEHOLDER = '/*__FILETREE_BOOT__*/null';
+
+interface UiAssetsBundle {
+  codeThemes: Record<string, string>;
+  folderThemes: Record<string, string>;
+  allThemesCss: string;
+  folderStyles: Record<string, [string, string]>;
+  i18n: Record<'zh' | 'en', unknown>;
+}
 
 function serializeInlineJson(value: unknown): string {
   return JSON.stringify(value)
@@ -49,6 +62,27 @@ function serializeInlineJson(value: unknown): string {
     .replace(/&/g, '\\u0026')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * Strip redundant absPath prefixes from root entries when inlining SSR JSON;
+ * the client reconstructs `absPath = root + '/' + relPath` in <0.1 ms.
+ */
+function compactBootstrapForSsr(payload: Record<string, unknown>, stale: boolean): Record<string, unknown> {
+  const listing = payload.listing as DirListing | undefined;
+  if (!listing || !Array.isArray(listing.entries)) {
+    return stale ? { ...payload, _stale: true } : payload;
+  }
+  const compactEntries = listing.entries.map((e) => {
+    const copy: Record<string, unknown> = { ...e };
+    delete copy.absPath;
+    return copy;
+  });
+  return {
+    ...payload,
+    ...(stale ? { _stale: true } : {}),
+    listing: { ...listing, entries: compactEntries },
+  };
 }
 
 const PANE_META = {
@@ -69,6 +103,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
 const DEFAULT_HTML_PATH = path.join(PLUGIN_ROOT, 'ui', 'dist', 'app.html');
+const DEFAULT_ASSETS_PATH = path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json');
 
 function okResult(text: string, structured: Record<string, unknown>) {
   return {
@@ -108,12 +143,11 @@ function parseDataDir(argv: string[]): string {
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
   const WARM_FRESH_TTL_MS = 5000;
-  const WARM_STALE_TTL_MS = 60_000;
-  const CLIENT_ROOT_TTL_MS = 30_000;
   let warmBootstrap: { at: number; root: string; payload: Record<string, unknown> } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
-  let cachedClientRoot: { at: number; value: string | undefined } | null = null;
+  let cachedClientRoot: { resolved: boolean; value: string | undefined } = { resolved: false, value: undefined };
   let cachedDefaultHtml: string | null = null;
+  let cachedUiAssets: UiAssetsBundle | null = null;
 
   try {
     if (!process.env.FILETREE_APP_HTML) {
@@ -123,9 +157,34 @@ export function createFileTreeServer(dataDir: string): McpServer {
     cachedDefaultHtml = null;
   }
 
-  function clearWarmCache(): void {
-    warmBootstrap = null;
+  try {
+    cachedUiAssets = JSON.parse(fsSync.readFileSync(DEFAULT_ASSETS_PATH, 'utf8')) as UiAssetsBundle;
+  } catch {
+    cachedUiAssets = null;
+  }
+
+  function loadUiAssets(): UiAssetsBundle | null {
+    if (cachedUiAssets) return cachedUiAssets;
+    try {
+      cachedUiAssets = JSON.parse(fsSync.readFileSync(DEFAULT_ASSETS_PATH, 'utf8')) as UiAssetsBundle;
+    } catch {
+      cachedUiAssets = null;
+    }
+    return cachedUiAssets;
+  }
+
+  function markWarmStale(triggerRewarm = true): void {
+    if (warmBootstrap) {
+      warmBootstrap.at = 0;
+    }
     inFlightBootstrap = null;
+    if (triggerRewarm) {
+      void computeBootstrap(undefined, false).catch(() => {});
+    }
+  }
+
+  function clearWarmCache(): void {
+    markWarmStale(true);
   }
 
   const server = new McpServer({
@@ -134,14 +193,13 @@ export function createFileTreeServer(dataDir: string): McpServer {
   });
 
   async function detectClientRootUri(): Promise<string | undefined> {
-    const now = Date.now();
-    if (cachedClientRoot && now - cachedClientRoot.at < CLIENT_ROOT_TTL_MS) {
+    if (cachedClientRoot.resolved) {
       return cachedClientRoot.value;
     }
     // Skip roots/list immediately (0 ms) when the connected host does not advertise roots.
     const clientCaps = server.server.getClientCapabilities();
     if (!clientCaps?.roots) {
-      cachedClientRoot = { at: now, value: undefined };
+      cachedClientRoot = { resolved: true, value: undefined };
       return undefined;
     }
     try {
@@ -156,10 +214,10 @@ export function createFileTreeServer(dataDir: string): McpServer {
       } else if (firstUri && path.isAbsolute(firstUri)) {
         resolved = firstUri;
       }
-      cachedClientRoot = { at: Date.now(), value: resolved };
+      cachedClientRoot = { resolved: true, value: resolved };
       return resolved;
     } catch {
-      cachedClientRoot = { at: Date.now(), value: undefined };
+      cachedClientRoot = { resolved: true, value: undefined };
       return undefined;
     }
   }
@@ -172,13 +230,12 @@ export function createFileTreeServer(dataDir: string): McpServer {
         if (age < WARM_FRESH_TTL_MS) {
           return warmBootstrap.payload;
         }
-        // Stale-while-revalidate: return cached snapshot immediately (<1 ms) and refresh in background.
-        if (age < WARM_STALE_TTL_MS) {
-          if (!inFlightBootstrap) {
-            void computeBootstrap(undefined, false).catch(() => {});
-          }
-          return warmBootstrap.payload;
+        // Indefinite stale-while-revalidate: return cached snapshot in <0.5 ms even after
+        // hours idle and refresh in background; `_stale: true` triggers silent client reconcile.
+        if (!inFlightBootstrap) {
+          void computeBootstrap(undefined, false).catch(() => {});
         }
+        return { ...warmBootstrap.payload, _stale: true };
       }
       if (inFlightBootstrap) {
         return inFlightBootstrap;
@@ -265,27 +322,56 @@ export function createFileTreeServer(dataDir: string): McpServer {
         }
       }
 
-      // Inject warm bootstrap JSON directly into app.html so the iframe renders the tree on Frame 1 (0 ms wait).
-      if (html.includes(BOOT_PLACEHOLDER)) {
-        let bootPayload: Record<string, unknown> | null = null;
-        if (warmBootstrap && Date.now() - warmBootstrap.at < WARM_STALE_TTL_MS) {
-          bootPayload = warmBootstrap.payload;
-          if (Date.now() - warmBootstrap.at >= WARM_FRESH_TTL_MS && !inFlightBootstrap) {
+      // Inject ONLY active theme CSS, active locale, active folder icon style, and compact
+      // warm SSR bootstrap JSON so Remote SSH transfer stays minimal and Frame 1 paints at 0 ms.
+      let bootPayload: Record<string, unknown> | null = null;
+      let bootStale = false;
+      if (warmBootstrap) {
+        bootPayload = warmBootstrap.payload;
+        const age = Date.now() - warmBootstrap.at;
+        if (age >= WARM_FRESH_TTL_MS) {
+          bootStale = true;
+          if (!inFlightBootstrap) {
             void computeBootstrap(undefined, false).catch(() => {});
           }
-        } else {
-          try {
-            bootPayload = await Promise.race([
-              buildBootstrapPayload(undefined, false),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
-            ]);
-          } catch {
-            bootPayload = null;
-          }
         }
-        if (bootPayload) {
-          html = html.replace(BOOT_PLACEHOLDER, () => serializeInlineJson(bootPayload));
+      } else {
+        try {
+          bootPayload = await Promise.race([
+            buildBootstrapPayload(undefined, false),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 80)),
+          ]);
+        } catch {
+          bootPayload = null;
         }
+      }
+
+      const activePrefs: UserPrefs = (bootPayload?.prefs as UserPrefs | undefined) ?? (await prefsStore.load());
+      const assets = loadUiAssets();
+
+      if (assets && html.includes(THEME_CSS_PLACEHOLDER)) {
+        const activeThemeCss =
+          (assets.codeThemes[activePrefs.codeTheme] || '') +
+          (assets.folderThemes[activePrefs.folderTheme] || '');
+        html = html.replace(THEME_CSS_PLACEHOLDER, () => activeThemeCss);
+      }
+
+      if (assets && html.includes(I18N_PLACEHOLDER)) {
+        const lang = activePrefs.lang === 'en' ? 'en' : 'zh';
+        const rawLocale = assets.i18n[lang] ?? assets.i18n.zh;
+        html = html.replace(I18N_PLACEHOLDER, () => serializeInlineJson({ lang, raw: rawLocale }));
+      }
+
+      if (assets && html.includes(FOLDER_SVGS_PLACEHOLDER)) {
+        const style = activePrefs.folderStyle || 'material';
+        const pair = assets.folderStyles[style];
+        if (pair && style !== 'material' && style !== 'minimal') {
+          html = html.replace(FOLDER_SVGS_PLACEHOLDER, () => serializeInlineJson({ [style]: pair }));
+        }
+      }
+
+      if (bootPayload && html.includes(BOOT_PLACEHOLDER)) {
+        html = html.replace(BOOT_PLACEHOLDER, () => serializeInlineJson(compactBootstrapForSsr(bootPayload!, bootStale)));
       }
 
       return {
@@ -451,12 +537,13 @@ export function createFileTreeServer(dataDir: string): McpServer {
         root: z.string().min(1),
         relPath: z.string().min(1),
         maxBytes: z.number().int().min(4096).max(2 * 1024 * 1024).optional(),
+        knownIgnored: z.boolean().optional(),
       }),
       _meta: APP_ONLY_META,
     },
-    async ({ root, relPath, maxBytes }) => {
+    async ({ root, relPath, maxBytes, knownIgnored }) => {
       try {
-        const file = await readFileEntry(root, relPath, { maxBytes });
+        const file = await readFileEntry(root, relPath, { maxBytes, knownIgnored });
         return okResult('ok', { kind: 'file_read', file });
       } catch (err) {
         return errResult(err);
@@ -648,10 +735,11 @@ export function createFileTreeServer(dataDir: string): McpServer {
         const { absPath, normRel } = resolveInsideRoot(validRoot, relPath);
         const repo = await detectGitRepo(validRoot);
         if (!repo.isRepo) {
-          return okResult('ok', { kind: 'git_diff', relPath: normRel, hasDiff: false, diff: '', truncated: false });
+          return okResult('ok', { kind: 'git_diff', relPath: normRel, hasDiff: false, diff: '', diffHtml: '', truncated: false });
         }
         const res = await getGitDiff(repo.repoRoot, absPath);
-        return okResult('ok', { kind: 'git_diff', relPath: normRel, ...res });
+        const diffHtml = res.hasDiff ? renderDiffHtml(res.diff) : '';
+        return okResult('ok', { kind: 'git_diff', relPath: normRel, ...res, diffHtml });
       } catch (err) {
         return errResult(err);
       }
@@ -752,9 +840,79 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async (patch) => {
       try {
-        clearWarmCache();
         const prefs = await prefsStore.update(patch);
+        if (warmBootstrap) {
+          warmBootstrap.payload = { ...warmBootstrap.payload, prefs };
+          const affectsListing =
+            patch.showHidden !== undefined ||
+            patch.showGitDir !== undefined ||
+            patch.ignoreMode !== undefined ||
+            patch.sortBy !== undefined ||
+            patch.sortDir !== undefined ||
+            patch.foldersFirst !== undefined;
+          if (affectsListing) {
+            markWarmStale(true);
+          }
+        }
         return okResult('ok', { kind: 'prefs', prefs });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_ui_assets',
+    {
+      description: 'Return lazy-loaded UI assets (all theme CSS + folder styles for Settings, or secondary language pack).',
+      inputSchema: z.object({
+        kind: z.enum(['settings', 'lang']),
+        lang: z.enum(['zh', 'en']).optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ kind, lang }) => {
+      try {
+        const assets = loadUiAssets();
+        if (!assets) {
+          throw new Error('UI assets bundle missing.');
+        }
+        if (kind === 'settings') {
+          return okResult('ok', {
+            kind: 'ui_assets_settings',
+            allThemesCss: assets.allThemesCss,
+            folderStyles: assets.folderStyles,
+          });
+        }
+        const targetLang = lang === 'en' ? 'en' : 'zh';
+        return okResult('ok', {
+          kind: 'ui_assets_lang',
+          lang: targetLang,
+          raw: assets.i18n[targetLang] ?? assets.i18n.zh,
+        });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_render_preview',
+    {
+      description: 'Render Markdown or CSV/TSV text into XSS-safe HTML on the server.',
+      inputSchema: z.object({
+        kind: z.enum(['markdown', 'csv', 'tsv']),
+        content: z.string(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ kind, content }) => {
+      try {
+        const html =
+          kind === 'markdown'
+            ? renderMarkdownPreview(content)
+            : renderCsvTablePreview(content, kind === 'tsv');
+        return okResult('ok', { kind: 'preview_html', html });
       } catch (err) {
         return errResult(err);
       }

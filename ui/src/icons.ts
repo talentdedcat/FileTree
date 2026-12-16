@@ -17,20 +17,8 @@ function fSvg(body: string, viewBox = '0 0 16 16'): string {
 export const ICONS = {
   chevronRight: uiSvg('<path d="M6 3.5L10.5 8L6 12.5"/>', 'ic ic-chev'),
   chevronDown: uiSvg('<path d="M3.5 6L8 10.5L12.5 6"/>', 'ic ic-chev'),
-  folderClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.15C6.54 2.3 6.91 2.46 7.18 2.75L8.05 3.7H13.1C13.93 3.7 14.6 4.37 14.6 5.2V6.3H1.4V3.8Z" fill="currentColor" fill-opacity="0.72"/><rect x="1.4" y="4.75" width="13.2" height="8.95" rx="1.85" fill="currentColor"/><path d="M2.6 5.45H13.4" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="0.75" stroke-linecap="round"/><path d="M2.8 13.05H13.2" stroke="#000000" stroke-opacity="0.16" stroke-width="0.75" stroke-linecap="round"/></svg>`,
-  folderOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.1C6.49 2.3 6.86 2.46 7.13 2.75L7.95 3.7H12.7C13.53 3.7 14.2 4.37 14.2 5.2V6.35H3.35L1.4 12.6V3.8Z" fill="currentColor" fill-opacity="0.62"/><path d="M1.75 13.55C1.55 13.55 1.4 13.36 1.46 13.16L3.1 6.85C3.22 6.4 3.63 6.1 4.1 6.1H14.25C14.78 6.1 15.16 6.62 15.01 7.13L13.38 12.8C13.25 13.24 12.85 13.55 12.38 13.55H1.75Z" fill="currentColor"/><path d="M4.2 6.75H13.85" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="0.75" stroke-linecap="round"/></svg>`,
-  folderCatppuccinClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4.25C1.75 3.17 2.62 2.3 3.7 2.3H6.05C6.53 2.3 6.99 2.51 7.31 2.87L8.18 3.85H12.3C13.38 3.85 14.25 4.72 14.25 5.8V11.55C14.25 12.63 13.38 13.5 12.3 13.5H3.7C2.62 13.5 1.75 12.63 1.75 11.55V4.25Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M2.2 6.05H13.8" stroke="currentColor" stroke-opacity="0.48" stroke-width="1.05"/><path d="M6.1 10.65H9.9" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.2" stroke-linecap="round"/></svg>`,
-  folderCatppuccinOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4.2C1.75 3.15 2.6 2.3 3.65 2.3H6.05C6.5 2.3 6.93 2.5 7.24 2.84L8.05 3.75H12.15C13.2 3.75 14.05 4.6 14.05 5.65V6.35H4.25C3.48 6.35 2.82 6.86 2.62 7.6L1.75 11.1V4.2Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.85 12.85L3.35 7.35C3.52 6.72 4.09 6.28 4.75 6.28H13.55C14.28 6.28 14.79 6.99 14.57 7.68L13.15 12.38C12.96 13.02 12.37 13.45 11.71 13.45H2.45C1.96 13.45 1.72 13.3 1.85 12.85Z" fill="currentColor" fill-opacity="0.34" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>`,
-  folderSymbolsClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.6 4.05C1.6 3.14 2.34 2.4 3.25 2.4H6.02C6.48 2.4 6.92 2.6 7.23 2.94L8.2 4.02H12.75C13.66 4.02 14.4 4.76 14.4 5.67V12.05C14.4 12.96 13.66 13.7 12.75 13.7H3.25C2.34 13.7 1.6 12.96 1.6 12.05V4.05Z" fill="currentColor" fill-opacity="0.35"/><rect x="1.6" y="5.15" width="12.8" height="8.55" rx="2.05" fill="currentColor" fill-opacity="0.88"/><path d="M5.6 9.45H10.4" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.15" stroke-linecap="round"/></svg>`,
-  folderSymbolsOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.6 4.05C1.6 3.14 2.34 2.4 3.25 2.4H6.02C6.48 2.4 6.92 2.6 7.23 2.94L8.2 4.02H12.75C13.66 4.02 14.4 4.76 14.4 5.67V7.4H1.6V4.05Z" fill="currentColor" fill-opacity="0.42"/><rect x="3.2" y="4.75" width="9.6" height="3.8" rx="1" fill="#FFFFFF" fill-opacity="0.72"/><path d="M1.6 7.25C1.6 6.53 2.18 5.95 2.9 5.95H13.1C13.82 5.95 14.4 6.53 14.4 7.25V12.05C14.4 12.96 13.66 13.7 12.75 13.7H3.25C2.34 13.7 1.6 12.96 1.6 12.05V7.25Z" fill="currentColor" fill-opacity="0.92"/></svg>`,
-  folderBeardedClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.1C1.5 2.55 1.95 2.1 2.5 2.1H6.15L7.65 3.7H13.5C14.05 3.7 14.5 4.15 14.5 4.7V6.05H1.5V3.1Z" fill="currentColor" fill-opacity="0.62"/><rect x="1.5" y="4.95" width="13" height="8.8" rx="1.35" fill="currentColor"/><path d="M1.5 6.3C1.5 5.55 2.1 4.95 2.85 4.95H9.1L5.2 13.75H2.85C2.1 13.75 1.5 13.15 1.5 12.4V6.3Z" fill="#FFFFFF" fill-opacity="0.16"/><rect x="1.5" y="4.95" width="2" height="8.8" rx="0.8" fill="#000000" fill-opacity="0.16"/></svg>`,
-  folderBeardedOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.1C1.5 2.55 1.95 2.1 2.5 2.1H6.15L7.65 3.7H13.4C13.95 3.7 14.4 4.15 14.4 4.7V6.6H1.5V3.1Z" fill="currentColor" fill-opacity="0.58"/><rect x="3.35" y="4.4" width="9.3" height="4.9" rx="0.8" fill="#FFFFFF" fill-opacity="0.88"/><path d="M4.85 6H10.9M4.85 7.5H9.2" stroke="currentColor" stroke-opacity="0.4" stroke-width="0.9" stroke-linecap="round"/><path d="M1.65 13.7L3.1 7.15C3.22 6.64 3.67 6.28 4.19 6.28H14.1C14.72 6.28 15.17 6.87 15.01 7.47L13.5 13.05C13.38 13.44 13.03 13.7 12.62 13.7H1.65Z" fill="currentColor"/></svg>`,
-  folderMacosClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 4.1C1.4 3.05 2.25 2.2 3.3 2.2H5.85C6.35 2.2 6.82 2.42 7.14 2.8L7.92 3.72C8.1 3.93 8.37 4.05 8.65 4.05H12.7C13.75 4.05 14.6 4.9 14.6 5.95V7.1H1.4V4.1Z" fill="currentColor" fill-opacity="0.72"/><path d="M1.5 5.25H14.5" stroke="#000000" stroke-opacity="0.16" stroke-width="0.9"/><rect x="1.4" y="5.15" width="13.2" height="8.65" rx="2.25" fill="currentColor"/><path d="M3 5.82H13" stroke="#FFFFFF" stroke-opacity="0.46" stroke-width="0.85" stroke-linecap="round"/><path d="M2.6 12.35H13.4" stroke="#000000" stroke-opacity="0.12" stroke-width="0.65" stroke-linecap="round"/><path d="M2.9 13.08H13.1" stroke="#000000" stroke-opacity="0.2" stroke-width="0.7" stroke-linecap="round"/></svg>`,
-  folderMacosOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 4.05C1.4 3.03 2.23 2.2 3.25 2.2H5.8C6.3 2.2 6.77 2.42 7.09 2.8L7.85 3.7C8.03 3.92 8.3 4.05 8.58 4.05H12.6C13.62 4.05 14.45 4.88 14.45 5.9V7.1H1.4V4.05Z" fill="currentColor" fill-opacity="0.68"/><rect x="2.8" y="4.4" width="10.4" height="4.6" rx="1.15" fill="#FFFFFF" fill-opacity="0.84"/><path d="M1.92 13.75C1.47 13.75 1.16 13.31 1.3 12.88L2.86 7.05C3.03 6.42 3.6 5.98 4.25 5.98H13.9C14.64 5.98 15.14 6.72 14.87 7.4L13.43 12.74C13.23 13.34 12.68 13.75 12.04 13.75H1.92Z" fill="currentColor"/><path d="M4.25 6.65H13.65" stroke="#FFFFFF" stroke-opacity="0.44" stroke-width="0.8" stroke-linecap="round"/></svg>`,
-  folderVscodeClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.6C1.5 2.94 2.04 2.4 2.7 2.4H6.15L7.35 3.8H13.3C13.96 3.8 14.5 4.34 14.5 5V6.6H1.5V3.6Z" fill="currentColor" fill-opacity="0.68"/><rect x="2.75" y="4.5" width="10.5" height="2.4" rx="0.65" fill="#FFFFFF" fill-opacity="0.86"/><rect x="1.5" y="5.55" width="13" height="8.2" rx="1.45" fill="currentColor"/><path d="M2.3 13.1H13.7" stroke="#000000" stroke-opacity="0.18" stroke-width="0.75" stroke-linecap="round"/></svg>`,
-  folderVscodeOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 3.6C1.5 2.94 2.04 2.4 2.7 2.4H6.15L7.35 3.8H13.3C13.96 3.8 14.5 4.34 14.5 5V6.7H1.5V3.6Z" fill="currentColor" fill-opacity="0.64"/><rect x="3.1" y="4.2" width="9.8" height="5.3" rx="0.75" fill="#FFFFFF" fill-opacity="0.9"/><path d="M1.55 13.65L3.2 7.25C3.33 6.76 3.77 6.42 4.28 6.42H14.15C14.75 6.42 15.16 7 14.98 7.57L13.35 12.95C13.21 13.37 12.82 13.65 12.38 13.65H1.55Z" fill="currentColor"/></svg>`,
-  folderOutlineClosed: `<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.2L7.5 4.1H12.9C13.65 4.1 14.25 4.7 14.25 5.45V12C14.25 12.75 13.65 13.35 12.9 13.35H3.1C2.35 13.35 1.75 12.75 1.75 12V4Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M1.9 6.1H14.1" stroke="currentColor" stroke-opacity="0.38" stroke-width="1"/></svg>`,
-  folderOutlineOpen: `<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.75 4C1.75 3.25 2.35 2.65 3.1 2.65H6.15L7.4 4.05H12.45C13.2 4.05 13.8 4.65 13.8 5.4V6.4H3.45L1.75 12.2V4Z" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.9 13.15L3.45 6.6H14.45L12.85 13.15H1.9Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
+  folderClosed: '<svg class="ic ic-folder" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.15C6.54 2.3 6.91 2.46 7.18 2.75L8.05 3.7H13.1C13.93 3.7 14.6 4.37 14.6 5.2V6.3H1.4V3.8Z" fill="currentColor" fill-opacity="0.72"/><rect x="1.4" y="4.75" width="13.2" height="8.95" rx="1.85" fill="currentColor"/><path d="M2.6 5.45H13.4" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="0.75" stroke-linecap="round"/><path d="M2.8 13.05H13.2" stroke="#000000" stroke-opacity="0.16" stroke-width="0.75" stroke-linecap="round"/></svg>',
+  folderOpen: '<svg class="ic ic-folder-open" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.4 3.8C1.4 2.97 2.07 2.3 2.9 2.3H6.1C6.49 2.3 6.86 2.46 7.13 2.75L7.95 3.7H12.7C13.53 3.7 14.2 4.37 14.2 5.2V6.35H3.35L1.4 12.6V3.8Z" fill="currentColor" fill-opacity="0.62"/><path d="M1.75 13.55C1.55 13.55 1.4 13.36 1.46 13.16L3.1 6.85C3.22 6.4 3.63 6.1 4.1 6.1H14.25C14.78 6.1 15.16 6.62 15.01 7.13L13.38 12.8C13.25 13.24 12.85 13.55 12.38 13.55H1.75Z" fill="currentColor"/><path d="M4.2 6.75H13.85" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="0.75" stroke-linecap="round"/></svg>',
   symlink: uiSvg('<path d="M9.5 3.5H12.5V6.5"/><path d="M12.5 3.5L7.5 8.5"/><path d="M6.5 4.5H3.5V12.5H11.5V9.5"/>', 'ic ic-link'),
   newFile: uiSvg('<path d="M4 2.25H9.25L12.5 5.5V13.75H4V2.25Z"/><path d="M9 2.5V5.75H12.25"/><path d="M8.25 8V11.5"/><path d="M6.5 9.75H10"/>'),
   newFolder: uiSvg('<path d="M1.75 4C1.75 3.31 2.31 2.75 3 2.75H6.1L7.4 4.25H13C13.69 4.25 14.25 4.81 14.25 5.5V12C14.25 12.69 13.69 13.25 13 13.25H3C2.31 13.25 1.75 12.69 1.75 12V4Z"/><path d="M8 7V10.5"/><path d="M6.25 8.75H9.75"/>'),
@@ -445,25 +433,30 @@ function renderMacosCenterGlyph(roleCls: string): string {
   return `<span class="folder-macos-glyph"><svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none">${body}</svg></span>`;
 }
 
-export function getFolderBaseSvg(expanded: boolean, folderStyle: FolderStyle = 'material'): string {
-  switch (folderStyle) {
-    case 'catppuccin':
-      return expanded ? ICONS.folderCatppuccinOpen : ICONS.folderCatppuccinClosed;
-    case 'symbols':
-      return expanded ? ICONS.folderSymbolsOpen : ICONS.folderSymbolsClosed;
-    case 'bearded':
-      return expanded ? ICONS.folderBeardedOpen : ICONS.folderBeardedClosed;
-    case 'macos':
-      return expanded ? ICONS.folderMacosOpen : ICONS.folderMacosClosed;
-    case 'vscode':
-      return expanded ? ICONS.folderVscodeOpen : ICONS.folderVscodeClosed;
-    case 'outline':
-      return expanded ? ICONS.folderOutlineOpen : ICONS.folderOutlineClosed;
-    case 'minimal':
-    case 'material':
-    default:
-      return expanded ? ICONS.folderOpen : ICONS.folderClosed;
+const loadedFolderStyles: Partial<Record<FolderStyle, [string, string]>> = {
+  material: [ICONS.folderClosed, ICONS.folderOpen],
+  minimal: [ICONS.folderClosed, ICONS.folderOpen],
+};
+
+// Consume server-inlined active folder style immediately on Frame 1.
+if (typeof window !== 'undefined') {
+  const preloaded = (window as unknown as { __FILETREE_FOLDER_SVGS__?: Partial<Record<FolderStyle, [string, string]>> | null })
+    .__FILETREE_FOLDER_SVGS__;
+  if (preloaded && typeof preloaded === 'object') {
+    Object.assign(loadedFolderStyles, preloaded);
   }
+}
+
+/**
+ * Register additional folder icon styles fetched lazily when Settings opens.
+ */
+export function installFolderStyleSvgs(styles: Partial<Record<FolderStyle, [string, string]>>): void {
+  Object.assign(loadedFolderStyles, styles);
+}
+
+export function getFolderBaseSvg(expanded: boolean, folderStyle: FolderStyle = 'material'): string {
+  const pair = loadedFolderStyles[folderStyle] ?? loadedFolderStyles.material!;
+  return expanded ? pair[1] : pair[0];
 }
 
 function renderFolderSvg(name: string, expanded: boolean, folderStyle: FolderStyle = 'material'): string {
