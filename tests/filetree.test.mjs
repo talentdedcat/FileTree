@@ -105,6 +105,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(appTools.some((x) => x.name === 'app_git_branches'), 'app_git_branches must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_checkout'), 'app_git_checkout must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_sync'), 'app_git_sync must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_check_update'), 'app_check_update must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_ui_assets'), 'app_ui_assets must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_render_preview'), 'app_render_preview must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
@@ -124,8 +125,8 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(diskHtml.includes('window.__FILETREE_I18N__=/*__FILETREE_I18N__*/null;'), 'disk app.html must keep clean i18n placeholder');
   assert.ok(diskHtml.includes('/*__FILETREE_THEME_CSS__*/'), 'disk app.html must keep clean active-theme CSS slot');
   assert.ok(
-    Buffer.byteLength(diskHtml, 'utf8') < 195 * 1024,
-    `UI HTML shell on disk should stay ultra-light (<195 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+    Buffer.byteLength(diskHtml, 'utf8') < 210 * 1024,
+    `UI HTML shell on disk should stay ultra-light (<210 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
   );
 
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
@@ -138,7 +139,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(html.includes('Switch Git Branch'), false, 'zh-specialized HTML must omit unused English strings');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 220 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay ultra-light (<220 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
+  assert.ok(Buffer.byteLength(html, 'utf8') < 235 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay ultra-light (<235 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
@@ -777,4 +778,114 @@ test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', asy
   assert.equal(initSyncAfter.git.isRepo, true);
 
   console.log(`Sidecar SSR HTML: ${(ssrBytes / 1024).toFixed(1)} KiB rendered in ${ssrMs.toFixed(2)} ms (warm bootstrap: ${warmBootMs.toFixed(2)} ms)`);
+});
+
+test('Automatic GitHub Release update checker (semver, 6h cache, dismiss, disable, offline)', async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-upd-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+
+  const { build } = await import('esbuild');
+  const [updBundle, prefsBundle, coreBundle] = await Promise.all([
+    build({
+      entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'updates.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: ['node20'],
+      write: false,
+    }),
+    build({
+      entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'prefs.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: ['node20'],
+      write: false,
+    }),
+    build({
+      entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'sidecar_core.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: ['node20'],
+      write: false,
+    }),
+  ]);
+  const updMod = await import('data:text/javascript;base64,' + Buffer.from(updBundle.outputFiles[0].text).toString('base64'));
+  const prefsMod = await import('data:text/javascript;base64,' + Buffer.from(prefsBundle.outputFiles[0].text).toString('base64'));
+  const coreMod = await import('data:text/javascript;base64,' + Buffer.from(coreBundle.outputFiles[0].text).toString('base64'));
+
+  // Semver comparison edge cases
+  assert.ok(updMod.compareSemver('v1.3.0', '1.2.0') > 0);
+  assert.ok(updMod.compareSemver('1.2.1', 'v1.2.0') > 0);
+  assert.ok(updMod.compareSemver('1.2.0', '1.2.0-rc.1') > 0);
+  assert.equal(updMod.compareSemver('v1.2.0', '1.2.0'), 0);
+  assert.ok(updMod.compareSemver('1.1.9', '1.2.0') < 0);
+  assert.equal(updMod.parseGitHubRepoSlug('https://github.com/talentdedcat/FileTree.git'), 'talentdedcat/FileTree');
+
+  let fetchCalls = 0;
+  let mockRelease = {
+    tag_name: 'v1.3.0',
+    name: 'FileTree v1.3.0',
+    html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
+    body: '- Instant SSR Sidecar\n- Live Git sync',
+    published_at: '2026-12-16T00:00:00Z',
+  };
+  const mockFetch = async () => {
+    fetchCalls++;
+    return new Response(JSON.stringify(mockRelease), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  const dataDir = path.join(base, 'data');
+  const core = coreMod.createSidecarCore(dataDir, {
+    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
+    updateChecker: {
+      currentVersion: '1.2.0',
+      repoSlug: 'talentdedcat/FileTree',
+      fetchImpl: mockFetch,
+    },
+  });
+
+  // 1. Detects newer release and caches for 6h
+  const first = await core.handlers.check_update({});
+  assert.equal(first.status, 'update_available');
+  assert.equal(first.currentVersion, '1.2.0');
+  assert.equal(first.latestVersion, '1.3.0');
+  assert.equal(first.dismissed, false);
+  assert.equal(fetchCalls, 1);
+
+  const cached = await core.handlers.check_update({});
+  assert.equal(cached.status, 'update_available');
+  assert.equal(fetchCalls, 1, 'second check within TTL must use cache with 0 network calls');
+
+  // 2. Dismissing v1.3.0 marks it dismissed, while a newer v1.4.0 re-notifies
+  await core.handlers.save_prefs({ dismissedUpdateVersion: '1.3.0' });
+  const afterDismiss = await core.handlers.check_update({});
+  assert.equal(afterDismiss.status, 'update_available');
+  assert.equal(afterDismiss.dismissed, true);
+
+  mockRelease = { ...mockRelease, tag_name: 'v1.4.0', name: 'FileTree v1.4.0' };
+  const forcedNew = await core.handlers.check_update({ force: 'true' });
+  assert.equal(forcedNew.latestVersion, '1.4.0');
+  assert.equal(forcedNew.dismissed, false, 'dismissing v1.3.0 must NOT silence v1.4.0');
+  assert.equal(fetchCalls, 2);
+
+  // 3. Disabling autoCheckUpdates skips background fetches cleanly
+  await core.handlers.save_prefs({ autoCheckUpdates: false });
+  const disabled = await core.handlers.check_update({});
+  assert.equal(disabled.status, 'disabled');
+  assert.equal(fetchCalls, 2);
+
+  // 4. Offline error handling on manual force check
+  const offlineStore = new prefsMod.PrefsStore(path.join(base, 'offline'));
+  const offlineChecker = new updMod.UpdateChecker(path.join(base, 'offline'), offlineStore, {
+    currentVersion: '1.2.0',
+    repoSlug: 'talentdedcat/FileTree',
+    fetchImpl: async () => {
+      throw new Error('network unreachable');
+    },
+  });
+  const offlineRes = await offlineChecker.check(true);
+  assert.equal(offlineRes.status, 'error');
+  assert.match(offlineRes.error, /network unreachable/);
 });

@@ -35,6 +35,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   save_prefs: 'app_save_prefs',
   ui_assets: 'app_ui_assets',
   render_preview: 'app_render_preview',
+  check_update: 'app_check_update',
 };
 
 function applyTheme(theme: string | undefined): void {

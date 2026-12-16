@@ -58,6 +58,7 @@ const READ_ACTIONS = new Set([
   'git_branches',
   'explain_ignore',
   'ui_assets',
+  'check_update',
 ]);
 
 const REQUEST_TIMEOUT_MS = 10_000;

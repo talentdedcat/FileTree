@@ -32,6 +32,7 @@ import type {
   SortBy,
   SortDir,
   TreeEntry,
+  UpdateCheckResult,
   UserPrefs,
   WorkspaceItem,
 } from './types.js';
@@ -68,7 +69,8 @@ type ModalState =
   | { kind: 'delete'; entry: TreeEntry; childCount?: number }
   | { kind: 'move'; entry: TreeEntry }
   | { kind: 'unsaved'; fileName: string; onDiscard: () => void }
-  | { kind: 'conflict' };
+  | { kind: 'conflict' }
+  | { kind: 'update' };
 
 type InlineOp =
   | { kind: 'rename'; entry: TreeEntry; depth: number }
@@ -118,6 +120,8 @@ const DEFAULT_PREFS: UserPrefs = {
   lastRoot: '',
   recentRoots: [],
   pinnedRoots: [],
+  autoCheckUpdates: true,
+  dismissedUpdateVersion: '',
 };
 
 const EMPTY_GIT: GitSummary = {
@@ -190,6 +194,8 @@ const state = {
   canUpdateContext: false,
   canOpenNative: false,
   visibleRows: [] as VisibleRow[],
+  updateInfo: null as UpdateCheckResult | null,
+  checkingUpdate: false,
 };
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -251,6 +257,7 @@ function hydrateListingAbsPaths(root: string, listing: DirListing | undefined): 
 // DOM container refs
 let elShell!: HTMLDivElement;
 let elTopbar!: HTMLDivElement;
+let elUpdateBanner!: HTMLDivElement;
 let elTreePane!: HTMLDivElement;
 let elSash!: HTMLDivElement;
 let elViewerPane!: HTMLDivElement;
@@ -1339,6 +1346,7 @@ async function updatePrefs(patch: Partial<UserPrefs>, reloadTree = false): Promi
 
   if (!isCssOnly) {
     renderTopbar();
+    renderUpdateBanner();
     renderTreePane();
     renderViewerPane();
     renderStatusbar();
@@ -1946,13 +1954,85 @@ function syncCompactClass(): void {
   elShell.classList.toggle('show-viewer', state.compact && state.showViewerInCompact);
 }
 
+async function checkForPluginUpdate(force = false): Promise<void> {
+  if (state.checkingUpdate) return;
+  if (!force && !state.prefs.autoCheckUpdates) return;
+  state.checkingUpdate = true;
+  if (state.settingsOpen) renderOverlay();
+  try {
+    const res = await callAction<UpdateCheckResult>('check_update', { force });
+    state.updateInfo = res;
+    if (force) {
+      if (res.status === 'update_available') {
+        showToast(t().toastUpdateFound(res.latestVersion), 'ok');
+      } else if (res.status === 'up_to_date') {
+        showToast(t().toastUpdateUpToDate(res.currentVersion), 'info');
+      } else if (res.status === 'error') {
+        showToast(t().toastUpdateError(res.error || 'network'), 'err');
+      }
+    }
+  } catch (err) {
+    if (force) {
+      showToast(t().toastUpdateError(err instanceof Error ? err.message : String(err)), 'err');
+    }
+  } finally {
+    state.checkingUpdate = false;
+    renderTopbarSafe();
+    renderUpdateBanner();
+    if (state.settingsOpen || state.modal?.kind === 'update') renderOverlay();
+  }
+}
+
+function dismissCurrentUpdate(): void {
+  const ver = state.updateInfo?.latestVersion;
+  if (!ver || !state.updateInfo) return;
+  state.updateInfo = { ...state.updateInfo, dismissed: true };
+  if (state.modal?.kind === 'update') state.modal = null;
+  renderUpdateBanner();
+  renderOverlay();
+  void updatePrefs({ dismissedUpdateVersion: ver }, false);
+}
+
+async function copyUpdateCommand(): Promise<void> {
+  const cmd =
+    state.updateInfo?.updateCommand ||
+    'agy plugin uninstall filetree && agy plugin install https://github.com/talentdedcat/FileTree';
+  await writeClipboardSilent(cmd);
+  showToast(t().toastUpdateCopied, 'ok');
+}
+
 function renderAll(): void {
   syncCompactClass();
   renderTopbar();
+  renderUpdateBanner();
   renderTreePane();
   renderViewerPane();
   renderStatusbar();
   renderOverlay();
+}
+
+function renderUpdateBanner(): void {
+  if (!elUpdateBanner) return;
+  const info = state.updateInfo;
+  if (!info || info.status !== 'update_available' || info.dismissed) {
+    elUpdateBanner.innerHTML = '';
+    return;
+  }
+  const msg = t();
+  elUpdateBanner.innerHTML = `
+    <div class="update-banner" role="status">
+      <span class="update-banner-left">
+        ${ICONS.updateArrow}
+        <span class="update-banner-title">${escapeHtml(msg.updateBannerTitle(info.latestVersion))}</span>
+        <span class="update-banner-ver">${escapeHtml(msg.updateBannerCurrent(info.currentVersion))}</span>
+      </span>
+      <span class="update-banner-actions">
+        <button class="upd-btn primary" data-upd-act="open-modal" data-tip="${escapeHtml(msg.tipUpdateDetails)}">${escapeHtml(msg.updateDetailsBtn)}</button>
+        <button class="upd-btn" data-upd-act="copy-cmd" data-tip="${escapeHtml(msg.tipUpdateCopy)}">${ICONS.copy} ${escapeHtml(msg.updateCopyCmdBtn)}</button>
+        <button class="upd-close" data-upd-act="dismiss" data-tip="${escapeHtml(msg.tipUpdateDismiss)}" aria-label="${escapeHtml(msg.updateDismissBtn)}">${ICONS.close}</button>
+      </span>
+    </div>
+  `;
 }
 
 function renderTopbar(): void {
@@ -1993,6 +2073,11 @@ function renderTopbar(): void {
         </span>`
       : '';
 
+  const hasUpdate = state.updateInfo?.status === 'update_available';
+  const settingsTip = hasUpdate && state.updateInfo
+    ? msg.tipSettingsWithUpdate(state.updateInfo.latestVersion)
+    : msg.tipSettings;
+
   elTopbar.innerHTML = `
     <div class="ws-picker">
       <select class="ws-select" id="ws-select" data-tip="${escapeHtml(msg.tipSwitchWorkspace)}">
@@ -2004,7 +2089,7 @@ function renderTopbar(): void {
       </div>
     </div>
     ${gitPillHtml}
-    <button class="icon-btn${state.settingsOpen ? ' active' : ''}" data-action="toggle-settings" data-tip="${escapeHtml(msg.tipSettings)}">${ICONS.sliders}</button>
+    <button class="icon-btn${state.settingsOpen ? ' active' : ''}${hasUpdate ? ' has-update' : ''}" data-action="toggle-settings" data-tip="${escapeHtml(settingsTip)}">${ICONS.sliders}${hasUpdate ? '<span class="settings-update-dot" aria-hidden="true"></span>' : ''}</button>
   `;
 }
 
@@ -2951,6 +3036,36 @@ function renderOverlay(): void {
             </div>
           </div>
         </div>
+        <div class="pop-section">
+          <div class="pop-title">${escapeHtml(msg.updateSectionTitle)}</div>
+          <div class="update-settings-row">
+            <div class="update-settings-meta">
+              <span class="update-ver-line">
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.0')}</span>
+                ${
+                  state.checkingUpdate
+                    ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`
+                    : state.updateInfo?.status === 'update_available'
+                      ? `<span class="update-status-pill avail">${escapeHtml(msg.updateStatusAvail(state.updateInfo.latestVersion))}</span>`
+                      : state.updateInfo?.status === 'up_to_date'
+                        ? `<span class="update-status-pill ok">${escapeHtml(msg.updateStatusLatest)}</span>`
+                        : state.updateInfo?.status === 'error'
+                          ? `<span class="update-status-pill err">${escapeHtml(msg.updateStatusError)}</span>`
+                          : state.updateInfo?.status === 'disabled'
+                            ? `<span class="update-status-pill">${escapeHtml(msg.updateStatusDisabled)}</span>`
+                            : ''
+                }
+              </span>
+            </div>
+            <button class="upd-btn" data-upd-act="check-now" ${state.checkingUpdate ? 'disabled' : ''}>${escapeHtml(state.checkingUpdate ? msg.updateChecking : msg.updateCheckNowBtn)}</button>
+          </div>
+          ${
+            state.updateInfo?.status === 'update_available'
+              ? `<button class="upd-btn primary" style="width:100%;justify-content:center" data-upd-act="open-modal">${ICONS.updateArrow} ${escapeHtml(msg.updateBannerTitle(state.updateInfo.latestVersion))} · ${escapeHtml(msg.updateDetailsBtn)}</button>`
+              : ''
+          }
+          <div class="pop-row"><label><span>${escapeHtml(msg.updateAutoCheckLabel)}</span><input type="checkbox" data-pref-bool="autoCheckUpdates" ${p.autoCheckUpdates ? 'checked' : ''} /></label></div>
+        </div>
       </div>
     `);
   }
@@ -3156,6 +3271,37 @@ function renderOverlay(): void {
           </div>
         </div>
       `);
+    } else if (state.modal.kind === 'update' && state.updateInfo) {
+      const info = state.updateInfo;
+      const dateStr = info.publishedAt ? info.publishedAt.slice(0, 10) : '';
+      const notesText = info.releaseNotes || msg.updateModalNoNotes;
+      const safeReleaseHref = info.releaseUrl.startsWith('https://github.com/')
+        ? info.releaseUrl
+        : 'https://github.com/talentdedcat/FileTree/releases';
+      parts.push(`
+        <div class="modal-backdrop" data-modal-close="1">
+          <div class="modal-card update-modal">
+            <div class="modal-title">${ICONS.updateArrow} ${escapeHtml(msg.updateModalTitle)}</div>
+            <div class="update-ver-flow">
+              <span class="update-ver-chip">v${escapeHtml(info.currentVersion)}</span>
+              <span>→</span>
+              <span class="update-ver-chip next">v${escapeHtml(info.latestVersion)}</span>
+              ${dateStr ? `<span class="update-date">${escapeHtml(dateStr)}</span>` : ''}
+            </div>
+            <div class="update-notes-box">${escapeHtml(notesText)}</div>
+            <div class="modal-body" style="margin-bottom:-4px">${escapeHtml(msg.updateModalCmdLabel)}</div>
+            <div class="update-cmd-box">
+              <code class="update-cmd-code">${escapeHtml(info.updateCommand)}</code>
+              <button class="upd-btn primary" data-upd-act="copy-cmd" data-tip="${escapeHtml(msg.tipUpdateCopy)}">${ICONS.copy} ${escapeHtml(msg.updateCopyCmdBtn)}</button>
+            </div>
+            <div class="modal-actions">
+              <a class="btn btn-link" href="${escapeHtml(safeReleaseHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(msg.updateOpenReleaseBtn)} ${ICONS.external}</a>
+              <button class="btn" data-upd-act="dismiss">${escapeHtml(msg.updateDismissBtn)}</button>
+              <button class="btn btn-primary" data-modal-act="cancel">${escapeHtml(msg.updateLaterBtn)}</button>
+            </div>
+          </div>
+        </div>
+      `);
     }
   }
 
@@ -3184,6 +3330,7 @@ function mountShell(): void {
   root.innerHTML = `
     <div class="shell" id="shell">
       <div class="topbar" id="topbar"></div>
+      <div id="update-banner"></div>
       <div class="main-area">
         <div class="tree-pane" id="tree-pane"></div>
         <div class="sash" id="sash"></div>
@@ -3198,6 +3345,7 @@ function mountShell(): void {
 
   elShell = document.getElementById('shell') as HTMLDivElement;
   elTopbar = document.getElementById('topbar') as HTMLDivElement;
+  elUpdateBanner = document.getElementById('update-banner') as HTMLDivElement;
   elTreePane = document.getElementById('tree-pane') as HTMLDivElement;
   elSash = document.getElementById('sash') as HTMLDivElement;
   elViewerPane = document.getElementById('viewer-pane') as HTMLDivElement;
@@ -3260,6 +3408,23 @@ function mountShell(): void {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  });
+
+  // Update banner actions
+  elUpdateBanner.addEventListener('click', (ev) => {
+    const act = (ev.target as HTMLElement).closest<HTMLElement>('[data-upd-act]')?.dataset.updAct;
+    if (!act) return;
+    if (act === 'open-modal') {
+      state.settingsOpen = false;
+      state.branchOpen = false;
+      state.modal = { kind: 'update' };
+      renderTopbarSafe();
+      renderOverlay();
+    } else if (act === 'copy-cmd') {
+      void copyUpdateCommand();
+    } else if (act === 'dismiss') {
+      dismissCurrentUpdate();
+    }
   });
 
   // Topbar events
@@ -3810,6 +3975,23 @@ function mountShell(): void {
       return;
     }
 
+    const updAct = target.closest<HTMLElement>('[data-upd-act]')?.dataset.updAct;
+    if (updAct) {
+      if (updAct === 'check-now') {
+        void checkForPluginUpdate(true);
+      } else if (updAct === 'open-modal') {
+        state.settingsOpen = false;
+        state.modal = { kind: 'update' };
+        renderTopbarSafe();
+        renderOverlay();
+      } else if (updAct === 'copy-cmd') {
+        void copyUpdateCommand();
+      } else if (updAct === 'dismiss') {
+        dismissCurrentUpdate();
+      }
+      return;
+    }
+
     const langBtn = target.closest<HTMLElement>('[data-pref-lang]');
     if (langBtn) {
       void updatePrefs({ lang: langBtn.dataset.prefLang as 'zh' | 'en' }, false);
@@ -4143,4 +4325,11 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
   }
 
   await connectPromise;
+
+  // Non-blocking background release check (delayed so initial paint & interaction stay at 0 ms cost).
+  setTimeout(() => {
+    if (state.bootstrapped && state.prefs.autoCheckUpdates) {
+      void checkForPluginUpdate(false);
+    }
+  }, 1500);
 }

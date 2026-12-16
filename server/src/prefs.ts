@@ -51,6 +51,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   lastRoot: '',
   recentRoots: [],
   pinnedRoots: [],
+  autoCheckUpdates: true,
+  dismissedUpdateVersion: '',
 };
 
 function clampOpacity(val: unknown): number {
@@ -123,6 +125,11 @@ export function sanitizePrefs(raw: Record<string, unknown> | null | undefined, b
     lastRoot: typeof raw.lastRoot === 'string' && raw.lastRoot.trim() ? path.resolve(raw.lastRoot.trim()) : base.lastRoot,
     recentRoots: raw.recentRoots !== undefined ? normalizePathList(raw.recentRoots, MAX_RECENT_ROOTS) : [...base.recentRoots],
     pinnedRoots: raw.pinnedRoots !== undefined ? normalizePathList(raw.pinnedRoots, 20) : [...base.pinnedRoots],
+    autoCheckUpdates: typeof raw.autoCheckUpdates === 'boolean' ? raw.autoCheckUpdates : base.autoCheckUpdates,
+    dismissedUpdateVersion:
+      typeof raw.dismissedUpdateVersion === 'string'
+        ? raw.dismissedUpdateVersion.trim().slice(0, 64)
+        : base.dismissedUpdateVersion,
   };
 }
 

@@ -54,6 +54,7 @@ import {
   type UiAssetsBundle,
 } from './ssr.js';
 import type { UserPrefs } from './types.js';
+import { UpdateChecker } from './updates.js';
 
 const APP_URI = 'ui://filetree/app.html';
 
@@ -111,6 +112,7 @@ function parseDataDir(argv: string[]): string {
 
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
+  const updateChecker = new UpdateChecker(dataDir, prefsStore);
   const WARM_FRESH_TTL_MS = 5000;
   let warmBootstrap: {
     at: number;
@@ -864,6 +866,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
         foldersFirst: z.boolean().optional(),
         wordWrap: z.boolean().optional(),
         fontSize: z.number().min(10).max(20).optional(),
+        autoCheckUpdates: z.boolean().optional(),
+        dismissedUpdateVersion: z.string().max(64).optional(),
       }),
       _meta: APP_ONLY_META,
     },
@@ -942,6 +946,25 @@ export function createFileTreeServer(dataDir: string): McpServer {
             ? renderMarkdownPreview(content)
             : renderCsvTablePreview(content, kind === 'tsv');
         return okResult('ok', { kind: 'preview_html', html });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_check_update',
+    {
+      description: 'Check GitHub Releases for a newer version of FileTree (6-hour cache unless force=true).',
+      inputSchema: z.object({
+        force: z.boolean().optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ force }) => {
+      try {
+        const result = await updateChecker.check(force ?? false);
+        return okResult('ok', { kind: 'update_check', ...result });
       } catch (err) {
         return errResult(err);
       }

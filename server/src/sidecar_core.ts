@@ -45,6 +45,7 @@ import {
   type UiAssetsBundle,
 } from './ssr.js';
 import type { IgnoreMode, SortBy, SortDir, UserPrefs } from './types.js';
+import { UpdateChecker, type UpdateCheckerOptions } from './updates.js';
 
 export const SIDECAR_READ_ACTIONS = new Set([
   'bootstrap',
@@ -57,6 +58,7 @@ export const SIDECAR_READ_ACTIONS = new Set([
   'git_branches',
   'explain_ignore',
   'ui_assets',
+  'check_update',
 ]);
 
 const WARM_FRESH_TTL_MS = 5000;
@@ -97,8 +99,12 @@ export interface SidecarCore {
 /**
  * Create the complete FileTree Sidecar handler table and SSR HTML renderer backed by dataDir.
  */
-export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string }): SidecarCore {
+export function createSidecarCore(
+  dataDir: string,
+  opts?: { assetsPath?: string; updateChecker?: UpdateCheckerOptions },
+): SidecarCore {
   const prefsStore = new PrefsStore(dataDir);
+  const updateChecker = new UpdateChecker(dataDir, prefsStore, opts?.updateChecker);
   const assetsPath = opts?.assetsPath ?? DEFAULT_ASSETS_PATH;
   let warmBootstrap: {
     at: number;
@@ -510,6 +516,11 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
           ? renderMarkdownPreview(content)
           : renderCsvTablePreview(content, kind === 'tsv');
       return { kind: 'preview_html', html };
+    },
+
+    check_update: async (data) => {
+      const result = await updateChecker.check(asBool(data.force) ?? false);
+      return { kind: 'update_check', ...result };
     },
   };
 

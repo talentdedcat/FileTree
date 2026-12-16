@@ -40,6 +40,22 @@ export interface UserPrefs {
   lastRoot: string;
   recentRoots: string[];
   pinnedRoots: string[];
+  autoCheckUpdates: boolean;
+  dismissedUpdateVersion: string;
+}
+
+export interface UpdateCheckResult {
+  status: 'up_to_date' | 'update_available' | 'disabled' | 'error';
+  currentVersion: string;
+  latestVersion: string;
+  releaseName: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  publishedAt: string;
+  checkedAt: number;
+  dismissed: boolean;
+  updateCommand: string;
+  error?: string;
 }
 
 export interface WorkspaceItem {

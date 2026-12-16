@@ -154,7 +154,10 @@ agy plugin install ./FileTree
 ## Privacy &amp; safety
 
 - Everything runs locally (loopback-only Sidecar bound to `127.0.0.1` + stdio
-  MCP server) with zero telemetry, analytics, or outbound network calls.
+  MCP server) with zero telemetry or analytics. The optional GitHub Release
+  update check only queries the public `/releases/latest` endpoint (cached for
+  6 hours, sending no personal or machine data) and can be disabled anytime in
+  Settings.
 - All file operations enforce workspace root containment, reject NUL bytes and
   path traversal (`..`), refuse deletion of `/` or `$HOME`, preserve symlinks on
   write, use atomic writes with `mtime` conflict detection, and cap binary/large

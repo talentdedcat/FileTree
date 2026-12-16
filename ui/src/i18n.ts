@@ -232,6 +232,33 @@ export interface Messages {
   tipBranchItemLocal: (name: string, current: boolean, sha: string, track?: string, subject?: string) => string;
   tipBranchItemRemote: (name: string, sha: string, subject?: string) => string;
   tipBranchCreate: (name: string) => string;
+  updateBannerTitle: (ver: string) => string;
+  updateBannerCurrent: (ver: string) => string;
+  updateDetailsBtn: string;
+  updateCopyCmdBtn: string;
+  updateCopyFullBtn: string;
+  updateOpenReleaseBtn: string;
+  updateDismissBtn: string;
+  updateLaterBtn: string;
+  updateModalTitle: string;
+  updateModalCmdLabel: string;
+  updateModalNoNotes: string;
+  updateSectionTitle: string;
+  updateAutoCheckLabel: string;
+  updateCheckNowBtn: string;
+  updateChecking: string;
+  updateStatusLatest: string;
+  updateStatusAvail: (ver: string) => string;
+  updateStatusError: string;
+  updateStatusDisabled: string;
+  toastUpdateCopied: string;
+  toastUpdateUpToDate: (ver: string) => string;
+  toastUpdateFound: (ver: string) => string;
+  toastUpdateError: (err: string) => string;
+  tipUpdateDetails: string;
+  tipUpdateCopy: string;
+  tipUpdateDismiss: string;
+  tipSettingsWithUpdate: (ver: string) => string;
 }
 
 function fmt(tpl: string | undefined, ...args: Array<string | number>): string {
@@ -321,6 +348,13 @@ export function buildMessages(raw: RawLocale): Messages {
       return parts.join('\n');
     },
     tipBranchCreate: (name: string) => fmt(s.tipBranchCreate, name),
+    updateBannerTitle: (ver: string) => fmt(s.updateBannerTitle, ver),
+    updateBannerCurrent: (ver: string) => fmt(s.updateBannerCurrent, ver),
+    updateStatusAvail: (ver: string) => fmt(s.updateStatusAvail, ver),
+    toastUpdateUpToDate: (ver: string) => fmt(s.toastUpdateUpToDate, ver),
+    toastUpdateFound: (ver: string) => fmt(s.toastUpdateFound, ver),
+    toastUpdateError: (err: string) => fmt(s.toastUpdateError, err),
+    tipSettingsWithUpdate: (ver: string) => fmt(s.tipSettingsWithUpdate, ver),
   });
 
   return out as unknown as Messages;
