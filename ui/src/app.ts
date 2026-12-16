@@ -2898,11 +2898,12 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     updateHighlight();
     syncCursor();
     if (prevDirty !== state.dirty) {
+      const curTab = getActiveTab();
       const activeTabEl = elViewerPane.querySelector<HTMLElement>('.editor-tab.active');
       if (activeTabEl) {
         activeTabEl.classList.toggle('dirty', state.dirty);
-        if (activeTab) {
-          activeTabEl.dataset.tip = t().tipTabItem(activeTab.relPath, state.dirty, activeTab.preview);
+        if (curTab) {
+          activeTabEl.dataset.tip = t().tipTabItem(curTab.relPath, state.dirty, curTab.preview);
         }
       }
       const toolbar = elViewerPane.querySelector<HTMLElement>('.viewer-toolbar');
