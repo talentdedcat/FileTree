@@ -5,7 +5,8 @@
   <p>
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
+    <img alt="Antigravity Desktop App Only" src="https://img.shields.io/badge/Antigravity-Desktop_App_Only-d97706?style=flat">
+    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/UI-Sidecar_%2B_MCP-2563eb?style=flat">
     <img alt="release v1.2.0" src="https://img.shields.io/badge/release-v1.2.0-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
@@ -23,6 +24,28 @@ authentic `.gitignore` dimming and italics, interactive Git branch switching
 language syntax highlighting, immediate inline editing, delayed bilingual hover
 tooltips, chat citations, Git diff inspection, fast search, and full file
 management.
+
+> [!IMPORTANT]
+> **Antigravity Desktop App only.** FileTree's visual Sidecar &amp; MCP App interface can **only** be opened and used inside the **Antigravity Desktop App** (Linux / macOS). The terminal-based `agy` CLI **cannot** render FileTree's graphical UI and is only used for installing, validating, or uninstalling the plugin.
+
+## Interface Preview
+
+> Visual layout mockups below illustrate the UI structure with abstract placeholder bars rather than real project code.
+
+<p align="center">
+  <img src="assets/preview-explorer.svg" alt="FileTree right-pane explorer, gitignore dimming, VS Code tabs, and floating selection cite chip" width="880">
+</p>
+<p align="center"><sub>Right-hand Sidecar pane: live <code>.gitignore</code> dimming &amp; italics, VS Code icons/tabs, syntax-highlighted editing, and floating selection citation.</sub></p>
+
+<p align="center">
+  <img src="assets/preview-git-and-nongit.svg" alt="FileTree live Git branch switcher vs non-Git local folder mode" width="880">
+</p>
+<p align="center"><sub>Left: live-synced Git branch switcher &amp; status badges · Right: clean non-Git local directory mode (dashed <code>No Git</code> pill, hidden Changes tab &amp; Diff button).</sub></p>
+
+<p align="center">
+  <img src="assets/preview-themes-and-updates.svg" alt="FileTree 10 IDE themes, 8 folder icon styles, and automatic GitHub Release update notification" width="880">
+</p>
+<p align="center"><sub>Left: 10 full-surface IDE themes, 8 VS Code folder styles &amp; Git Ignore styling · Right: optional automatic GitHub Release update banner &amp; modal.</sub></p>
 
 ## Highlights
 
@@ -103,7 +126,7 @@ management.
 
 ## Requirements
 
-- **Antigravity App** on Linux or macOS (required to render the FileTree Web UI; Antigravity CLI `agy` is optional for installing/managing plugins and cannot display the graphical Sidecar or MCP App UI in a terminal)
+- **Antigravity Desktop App ONLY** on Linux or macOS — FileTree's graphical Sidecar and MCP App UI **only runs in the Antigravity Desktop App** (the terminal `agy` CLI cannot display the UI and is only used to run `agy plugin install / validate / uninstall`).
 - Node.js 18+ (`node`) and `git`
 
 Pre-built bundles are included in the repository—no runtime `npm install` or

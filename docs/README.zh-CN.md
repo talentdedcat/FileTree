@@ -5,7 +5,8 @@
   <p>
     <img alt="Linux 与 macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
-    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/Antigravity-Sidecar_%2B_MCP-2563eb?style=flat">
+    <img alt="仅支持 Antigravity App" src="https://img.shields.io/badge/Antigravity-仅支持_Desktop_App-d97706?style=flat">
+    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/UI-Sidecar_%2B_MCP-2563eb?style=flat">
     <img alt="版本 v1.2.0" src="https://img.shields.io/badge/release-v1.2.0-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
@@ -14,6 +15,28 @@
 </div>
 
 FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（常驻 Sidecar + MCP App + Skill）。右侧辅助栏（`aux_pane`）采用 Antigravity 原生常驻 Sidecar + 首帧 SSR + 不可变哈希静态资源缓存，即使在远程 SSH 下也能秒开；左侧全页视图（`global`）与 Agent 调用入口由本地 stdio MCP 提供。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
+
+> [!IMPORTANT]
+> **仅支持 Antigravity Desktop App 使用。** FileTree 的 Sidecar / MCP App 可视化界面**只能**在 **Antigravity 桌面端 App**（Linux / macOS）中打开和使用；纯终端 `agy` CLI **无法**显示图形界面，仅用于命令行安装、校验与卸载插件。
+
+## 界面预览
+
+> 以下示意图用于展示界面结构、状态样式与交互布局，编辑区采用抽象色条占位，不展示任何具体项目代码内容。
+
+<p align="center">
+  <img src="../assets/preview-explorer.svg" alt="FileTree 右侧辅助栏文件树、gitignore 虚化、VS Code 多标签页与悬浮引用小标示例" width="880">
+</p>
+<p align="center"><sub>右侧常驻 Sidecar 界面：实时 <code>.gitignore</code> 虚化斜体、VS Code 矢量图标与多标签页、打开即编辑及选区悬浮引用小标。</sub></p>
+
+<p align="center">
+  <img src="../assets/preview-git-and-nongit.svg" alt="FileTree Git 分支切换与非 Git 目录模式对比示例" width="880">
+</p>
+<p align="center"><sub>左：实时同步的 Git 分支切换与状态徽章 · 右：非 Git 本地目录清爽模式（顶栏虚线 <code>No Git / 非 Git</code> 标识、自动隐藏变更页签与 Diff 按钮）。</sub></p>
+
+<p align="center">
+  <img src="../assets/preview-themes-and-updates.svg" alt="FileTree 10 套主题、8 种文件夹形态与自动 Release 更新提示示例" width="880">
+</p>
+<p align="center"><sub>左：10 套全界面主题、8 种 VS Code 文件夹形态与 Git Ignore 设置 · 右：可选的 GitHub Release 自动更新横幅与详情弹窗。</sub></p>
 
 ## 核心亮点
 
@@ -41,7 +64,7 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 
 ## 环境要求
 
-- Linux 或 macOS 上的 **Antigravity App**（显示 FileTree 图形界面必需；`agy` CLI 仅用于命令行安装、校验与管理插件，纯终端 CLI 无法渲染 Sidecar / MCP App 图形界面）
+- **仅支持 Antigravity Desktop App**（Linux 或 macOS）——FileTree 图形界面**只能在 Antigravity 桌面客户端（App）中使用**；纯终端 `agy` CLI 无法渲染图形界面，仅用于执行 `agy plugin install / validate / uninstall` 等安装管理命令。
 - Node.js 18+（`node`）与 `git`
 
 仓库已内置预构建产物，安装后开箱即用，无需执行 `npm install` 或手动编译。
