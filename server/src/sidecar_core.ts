@@ -29,6 +29,8 @@ import {
   getGitStatus,
   listChangedFilesUnderRoot,
   listGitBranches,
+  readRepoMetaSignature,
+  syncGitWorkspace,
 } from './git.js';
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
 import { renderCsvTablePreview, renderDiffHtml, renderMarkdownPreview } from './preview.js';
@@ -49,6 +51,7 @@ export const SIDECAR_READ_ACTIONS = new Set([
   'read_file',
   'search',
   'git_changed',
+  'git_sync',
   'git_diff',
   'git_branches',
   'explain_ignore',
@@ -96,9 +99,21 @@ export interface SidecarCore {
 export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string }): SidecarCore {
   const prefsStore = new PrefsStore(dataDir);
   const assetsPath = opts?.assetsPath ?? DEFAULT_ASSETS_PATH;
-  let warmBootstrap: { at: number; root: string; payload: Record<string, unknown> } | null = null;
+  let warmBootstrap: {
+    at: number;
+    root: string;
+    repoRoot: string;
+    gitMetaSig: string;
+    payload: Record<string, unknown>;
+  } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
   let cachedUiAssets: UiAssetsBundle | null = loadUiAssetsSync(assetsPath);
+
+  function isWarmGitMetaStale(): boolean {
+    if (!warmBootstrap || !warmBootstrap.repoRoot) return false;
+    const curSig = readRepoMetaSignature(warmBootstrap.repoRoot)?.sig ?? '';
+    return curSig !== warmBootstrap.gitMetaSig;
+  }
 
   function loadUiAssets(): UiAssetsBundle | null {
     if (cachedUiAssets) return cachedUiAssets;
@@ -112,19 +127,25 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
     }
     inFlightBootstrap = null;
     if (triggerRewarm) {
-      void computeBootstrap(undefined, false).catch(() => {});
+      void computeBootstrap(undefined, false, true).catch(() => {});
     }
   }
 
-  function computeBootstrap(requestedRoot?: string, remember = false): Promise<Record<string, unknown>> {
+  function computeBootstrap(
+    requestedRoot?: string,
+    remember = false,
+    forceGitRefresh = false,
+  ): Promise<Record<string, unknown>> {
     const compute = async (): Promise<Record<string, unknown>> => {
       let prefs = await prefsStore.load();
       const candidateRoot = requestedRoot?.trim() || undefined;
       const root = await resolveDefaultRoot(candidateRoot, prefs);
       if (
         !remember &&
+        !forceGitRefresh &&
         warmBootstrap &&
         warmBootstrap.root === root &&
+        !isWarmGitMetaStale() &&
         Date.now() - warmBootstrap.at < WARM_FRESH_TTL_MS
       ) {
         return warmBootstrap.payload;
@@ -141,7 +162,7 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
           sortBy: prefs.sortBy,
           sortDir: prefs.sortDir,
           foldersFirst: prefs.foldersFirst,
-          forceGitRefresh: false,
+          forceGitRefresh,
         }),
       ]);
       const payload: Record<string, unknown> = {
@@ -152,7 +173,15 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
         listing,
       };
       if (!requestedRoot || remember) {
-        warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: 'bootstrap' } };
+        const repoRoot = listing.git.isRepo ? listing.git.repoRoot : '';
+        const gitMetaSig = repoRoot ? (readRepoMetaSignature(repoRoot)?.sig ?? '') : '';
+        warmBootstrap = {
+          at: Date.now(),
+          root,
+          repoRoot,
+          gitMetaSig,
+          payload: { ...payload, kind: 'bootstrap' },
+        };
       }
       return payload;
     };
@@ -171,13 +200,14 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
     const now = Date.now();
     if (!remember && !requestedRoot) {
       if (warmBootstrap) {
+        const metaChanged = isWarmGitMetaStale();
         const age = now - warmBootstrap.at;
-        if (age < WARM_FRESH_TTL_MS) {
+        if (!metaChanged && age < WARM_FRESH_TTL_MS) {
           return warmBootstrap.payload;
         }
         // Forever stale-while-revalidate: serve cached snapshot in <0.5 ms and refresh in background.
         if (!inFlightBootstrap) {
-          void computeBootstrap(undefined, false).catch(() => {});
+          void computeBootstrap(undefined, false, true).catch(() => {});
         }
         return { ...warmBootstrap.payload, _stale: true };
       }
@@ -185,18 +215,37 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
         return inFlightBootstrap;
       }
     }
-    return computeBootstrap(requestedRoot, remember);
+    return computeBootstrap(requestedRoot, remember, false);
   }
 
   async function renderIndexHtml(templateHtml: string): Promise<string> {
     let bootPayload: Record<string, unknown> | null = null;
     let bootStale = false;
     if (warmBootstrap) {
-      bootPayload = warmBootstrap.payload;
-      if (Date.now() - warmBootstrap.at >= WARM_FRESH_TTL_MS) {
-        bootStale = true;
-        if (!inFlightBootstrap) {
-          void computeBootstrap(undefined, false).catch(() => {});
+      const metaChanged = isWarmGitMetaStale();
+      const age = Date.now() - warmBootstrap.at;
+      if (metaChanged) {
+        // Git HEAD/index/.gitignore changed externally: try a quick 60 ms inline refresh so
+        // Frame 1 paints the brand-new branch & status directly; fall back to SWR if slower.
+        const freshPromise = inFlightBootstrap ?? computeBootstrap(undefined, false, true);
+        const quick = await Promise.race([
+          freshPromise.catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
+        ]);
+        if (quick) {
+          bootPayload = quick;
+          bootStale = false;
+        } else {
+          bootPayload = warmBootstrap.payload;
+          bootStale = true;
+        }
+      } else {
+        bootPayload = warmBootstrap.payload;
+        if (age >= WARM_FRESH_TTL_MS) {
+          bootStale = true;
+          if (!inFlightBootstrap) {
+            void computeBootstrap(undefined, false, true).catch(() => {});
+          }
         }
       }
     } else {
@@ -346,9 +395,20 @@ export function createSidecarCore(dataDir: string, opts?: { assetsPath?: string 
       const files = listChangedFilesUnderRoot(validRoot, snapshot);
       return {
         kind: 'git_changed',
-        git: buildGitSummary(repo, snapshot),
+        git: buildGitSummary(repo, snapshot, validRoot),
         files,
       };
+    },
+
+    git_sync: async (data) => {
+      const validRoot = validateRootDir(asString(data.root));
+      const prevFingerprint = asString(data.prevFingerprint).trim() || undefined;
+      const forceRefresh = asBool(data.forceRefresh) ?? true;
+      const res = await syncGitWorkspace(validRoot, prevFingerprint, forceRefresh);
+      if (res.changed && warmBootstrap && warmBootstrap.root === validRoot) {
+        markWarmStale(true);
+      }
+      return { kind: 'git_sync', ...res };
     },
 
     git_diff: async (data) => {

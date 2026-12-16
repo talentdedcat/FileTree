@@ -6,6 +6,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -22,8 +23,9 @@ import type {
 const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT_MS = 8000;
-const STATUS_CACHE_TTL_MS = 8000;
+const STATUS_CACHE_TTL_MS = 1500;
 const REPO_CACHE_TTL_MS = 20000;
+const NON_REPO_CACHE_TTL_MS = 2500;
 const MAX_GIT_BUFFER = 8 * 1024 * 1024;
 
 export interface RepoContext {
@@ -38,6 +40,10 @@ export interface GitStatusSnapshot {
   repoRoot: string;
   branch: string;
   isDetached: boolean;
+  /** Lightweight filesystem signature of .git/HEAD, index, refs, and .gitignore. */
+  metaSig: string;
+  /** Short hash of raw git status --porcelain output. */
+  porcelainHash: string;
   /** Map from repo-relative POSIX path (no trailing slash) -> badge. */
   files: Map<string, GitStatusBadge>;
   /** Map from repo-relative POSIX dir path -> highest-priority descendant status. */
@@ -50,7 +56,7 @@ export interface GitStatusSnapshot {
 
 const MAX_REPO_CACHE = 128;
 const MAX_STATUS_CACHE = 32;
-const repoCache = new Map<string, { fetchedAt: number; value: RepoContext }>();
+const repoCache = new Map<string, { fetchedAt: number; head: string; value: RepoContext }>();
 const statusCache = new Map<string, GitStatusSnapshot>();
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
@@ -160,9 +166,110 @@ function runGitWithStdin(cwd: string, args: string[], input: string, timeoutMs =
   });
 }
 
+function statToken(filePath: string): string {
+  try {
+    const st = fs.statSync(filePath);
+    return `${Math.trunc(st.mtimeMs)}:${st.size}`;
+  } catch {
+    return '-';
+  }
+}
+
+function resolveGitDirs(repoRoot: string): { gitDir: string; commonDir: string } | null {
+  const dotGit = path.join(repoRoot, '.git');
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dotGit);
+  } catch {
+    return null;
+  }
+  if (st.isDirectory()) {
+    return { gitDir: dotGit, commonDir: dotGit };
+  }
+  if (st.isFile()) {
+    try {
+      const content = fs.readFileSync(dotGit, 'utf8');
+      const m = content.match(/^gitdir:\s*(.+)$/im);
+      if (!m) return null;
+      const gitDir = path.resolve(repoRoot, m[1].trim());
+      let commonDir = gitDir;
+      try {
+        const commonRel = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
+        if (commonRel) commonDir = path.resolve(gitDir, commonRel);
+      } catch {
+        // Non-worktree gitfile (e.g. submodule) shares gitDir as commonDir.
+      }
+      return { gitDir, commonDir };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute an ultra-fast (<0.2 ms) filesystem signature of Git HEAD, current ref,
+ * index, refs/heads, packed-refs, and root .gitignore without spawning git.
+ */
+export function readRepoMetaSignature(repoRoot: string): { head: string; sig: string } | null {
+  if (!repoRoot) return null;
+  const dirs = resolveGitDirs(repoRoot);
+  if (!dirs) return null;
+  const { gitDir, commonDir } = dirs;
+
+  let head = '';
+  try {
+    head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+  } catch {
+    return null;
+  }
+
+  let headRefTok = '-';
+  if (head.startsWith('ref:')) {
+    const refPath = head.slice(4).trim();
+    if (refPath && !refPath.includes('..')) {
+      headRefTok = statToken(path.join(commonDir, refPath));
+    }
+  }
+
+  const sig = [
+    head,
+    headRefTok,
+    statToken(path.join(gitDir, 'index')),
+    statToken(path.join(gitDir, 'MERGE_HEAD')),
+    statToken(path.join(gitDir, 'REBASE_HEAD')),
+    statToken(path.join(commonDir, 'packed-refs')),
+    statToken(path.join(commonDir, 'refs', 'heads')),
+    statToken(path.join(repoRoot, '.gitignore')),
+    statToken(path.join(commonDir, 'info', 'exclude')),
+  ].join('|');
+
+  return { head, sig };
+}
+
+/**
+ * Quickly inspect whether a directory (or an ancestor) has a .git marker on disk.
+ */
+function hasGitMarkerUpwards(dirPath: string): boolean {
+  let cur = path.resolve(dirPath);
+  for (let i = 0; i < 32; i++) {
+    if (fs.existsSync(path.join(cur, '.git'))) return true;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return false;
+}
+
 export function invalidateGitCache(repoRoot?: string): void {
   if (repoRoot) {
-    statusCache.delete(path.resolve(repoRoot));
+    const resolved = path.resolve(repoRoot);
+    statusCache.delete(resolved);
+    for (const [k, entry] of repoCache.entries()) {
+      if (entry.value.repoRoot === resolved || k === resolved) {
+        repoCache.delete(k);
+      }
+    }
   } else {
     statusCache.clear();
     repoCache.clear();
@@ -174,8 +281,15 @@ export async function detectGitRepo(dirPath: string, forceRefresh = false): Prom
   const now = Date.now();
   if (!forceRefresh) {
     const cached = repoCache.get(key);
-    if (cached && now - cached.fetchedAt < REPO_CACHE_TTL_MS) {
-      return cached.value;
+    if (cached) {
+      if (cached.value.isRepo) {
+        const meta = readRepoMetaSignature(cached.value.repoRoot);
+        if (meta && meta.head === cached.head && now - cached.fetchedAt < REPO_CACHE_TTL_MS) {
+          return cached.value;
+        }
+      } else if (now - cached.fetchedAt < NON_REPO_CACHE_TTL_MS && !hasGitMarkerUpwards(key)) {
+        return cached.value;
+      }
     }
   }
 
@@ -187,7 +301,7 @@ export async function detectGitRepo(dirPath: string, forceRefresh = false): Prom
     const topOnly = await runGit(key, ['rev-parse', '--show-toplevel']);
     if (topOnly.code !== 0 || !topOnly.stdout.trim()) {
       const value: RepoContext = { isRepo: false, repoRoot: '', branch: '', isDetached: false };
-      setBounded(repoCache, key, { fetchedAt: now, value }, MAX_REPO_CACHE);
+      setBounded(repoCache, key, { fetchedAt: now, head: '', value }, MAX_REPO_CACHE);
       return value;
     }
     const repoRoot = canonicalPath(topOnly.stdout.trim());
@@ -198,7 +312,8 @@ export async function detectGitRepo(dirPath: string, forceRefresh = false): Prom
       branch: sym.code === 0 && sym.stdout.trim() ? sym.stdout.trim() : 'HEAD (unborn)',
       isDetached: false,
     };
-    setBounded(repoCache, key, { fetchedAt: now, value }, MAX_REPO_CACHE);
+    const head = readRepoMetaSignature(repoRoot)?.head ?? '';
+    setBounded(repoCache, key, { fetchedAt: now, head, value }, MAX_REPO_CACHE);
     return value;
   }
 
@@ -216,7 +331,8 @@ export async function detectGitRepo(dirPath: string, forceRefresh = false): Prom
   }
 
   const value: RepoContext = { isRepo: true, repoRoot, branch, isDetached };
-  setBounded(repoCache, key, { fetchedAt: now, value }, MAX_REPO_CACHE);
+  const head = readRepoMetaSignature(repoRoot)?.head ?? '';
+  setBounded(repoCache, key, { fetchedAt: now, head, value }, MAX_REPO_CACHE);
   return value;
 }
 
@@ -237,6 +353,9 @@ function classifyPorcelain(x: string, y: string): GitStatusBadge {
   const staged = x !== ' ' && x !== '?';
   const unstaged = y !== ' ' && y !== '?';
 
+  if (x === 'A' && y === 'M') {
+    return { code: 'AM', kind: 'added', staged: true, unstaged: true };
+  }
   if (y === 'M' || x === 'M') {
     return { code: staged && unstaged ? 'MM' : 'M', kind: 'modified', staged, unstaged };
   }
@@ -273,14 +392,15 @@ export async function getGitStatus(dirPath: string, forceRefresh = false): Promi
   }
 
   const now = Date.now();
+  const metaSig = readRepoMetaSignature(repo.repoRoot)?.sig ?? '';
   if (!forceRefresh) {
     const cached = statusCache.get(repo.repoRoot);
-    if (cached && now - cached.fetchedAt < STATUS_CACHE_TTL_MS) {
+    if (cached && cached.metaSig === metaSig && now - cached.fetchedAt < STATUS_CACHE_TTL_MS) {
       return { repo, snapshot: cached };
     }
   }
 
-  const res = await runGit(repo.repoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']);
+  const res = await runGit(repo.repoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   const files = new Map<string, GitStatusBadge>();
   const dirs = new Map<string, GitStatusKind>();
   let changedCount = 0;
@@ -324,11 +444,14 @@ export async function getGitStatus(dirPath: string, forceRefresh = false): Promi
     }
   }
 
+  const porcelainHash = createHash('sha1').update(res.stdout).digest('hex').slice(0, 16);
   const snapshot: GitStatusSnapshot = {
     fetchedAt: now,
     repoRoot: repo.repoRoot,
     branch: repo.branch,
     isDetached: repo.isDetached,
+    metaSig,
+    porcelainHash,
     files,
     dirs,
     changedCount,
@@ -340,7 +463,7 @@ export async function getGitStatus(dirPath: string, forceRefresh = false): Promi
   return { repo, snapshot };
 }
 
-export function buildGitSummary(repo: RepoContext, snapshot: GitStatusSnapshot | null): GitSummary {
+export function buildGitSummary(repo: RepoContext, snapshot: GitStatusSnapshot | null, workspaceRoot?: string): GitSummary {
   if (!repo.isRepo || !snapshot) {
     return {
       isRepo: false,
@@ -351,17 +474,81 @@ export function buildGitSummary(repo: RepoContext, snapshot: GitStatusSnapshot |
       stagedCount: 0,
       untrackedCount: 0,
       conflictCount: 0,
+      fingerprint: 'non-git',
     };
   }
+
+  let changedCount = snapshot.changedCount;
+  let stagedCount = snapshot.stagedCount;
+  let untrackedCount = snapshot.untrackedCount;
+  let conflictCount = snapshot.conflictCount;
+  let scopeDigest = snapshot.porcelainHash;
+
+  // When viewing a subdirectory of a Git repository, scope counts and fingerprint to that folder
+  // so the topbar badge always matches the Changes tab list.
+  if (workspaceRoot) {
+    const canonWs = canonicalPath(workspaceRoot);
+    if (canonWs !== snapshot.repoRoot) {
+      const scoped = listChangedFilesUnderRoot(workspaceRoot, snapshot);
+      changedCount = scoped.length;
+      stagedCount = 0;
+      untrackedCount = 0;
+      conflictCount = 0;
+      const hash = createHash('sha1');
+      for (const item of scoped) {
+        if (item.status.staged) stagedCount++;
+        if (item.status.kind === 'untracked') untrackedCount++;
+        if (item.status.kind === 'conflict') conflictCount++;
+        hash.update(`${item.relPath}:${item.status.code}:${item.status.staged ? 1 : 0}${item.status.unstaged ? 1 : 0}\0`);
+      }
+      scopeDigest = hash.digest('hex').slice(0, 16);
+    }
+  }
+
+  const fingerprint = createHash('sha1')
+    .update(`${repo.repoRoot}\0${repo.branch}\0${repo.isDetached ? 1 : 0}\0${snapshot.metaSig}\0${scopeDigest}`)
+    .digest('hex')
+    .slice(0, 20);
+
   return {
     isRepo: true,
     repoRoot: repo.repoRoot,
     branch: repo.branch,
     isDetached: repo.isDetached,
-    changedCount: snapshot.changedCount,
-    stagedCount: snapshot.stagedCount,
-    untrackedCount: snapshot.untrackedCount,
-    conflictCount: snapshot.conflictCount,
+    changedCount,
+    stagedCount,
+    untrackedCount,
+    conflictCount,
+    fingerprint,
+  };
+}
+
+/**
+ * Synchronize live Git state for a workspace root, returning changed files only
+ * when the computed fingerprint differs from the caller's previous fingerprint.
+ */
+export async function syncGitWorkspace(
+  workspaceRoot: string,
+  prevFingerprint?: string,
+  forceRefresh = true,
+): Promise<{
+  changed: boolean;
+  fingerprint: string;
+  git: GitSummary;
+  files?: ChangedFileItem[];
+}> {
+  const { repo, snapshot } = await getGitStatus(workspaceRoot, forceRefresh);
+  const git = buildGitSummary(repo, snapshot, workspaceRoot);
+  const fingerprint = git.fingerprint ?? 'non-git';
+  const changed = !prevFingerprint || prevFingerprint !== fingerprint;
+  if (!changed) {
+    return { changed: false, fingerprint, git };
+  }
+  return {
+    changed: true,
+    fingerprint,
+    git,
+    files: listChangedFilesUnderRoot(workspaceRoot, snapshot),
   };
 }
 
@@ -702,6 +889,6 @@ export async function checkoutGitBranch(
   const { repo: nextRepo, snapshot } = await getGitStatus(dirPath, true);
   return {
     branch: nextRepo.branch,
-    git: buildGitSummary(nextRepo, snapshot),
+    git: buildGitSummary(nextRepo, snapshot, dirPath),
   };
 }

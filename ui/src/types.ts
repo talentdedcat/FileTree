@@ -76,6 +76,7 @@ export interface GitSummary {
   stagedCount: number;
   untrackedCount: number;
   conflictCount: number;
+  fingerprint?: string;
 }
 
 export interface GitBranchItem {

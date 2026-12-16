@@ -293,7 +293,7 @@ export async function listDirectory(rawRoot: string, relPath = '', opts: ListDir
     entries: visible,
     totalCount,
     truncated,
-    git: buildGitSummary(repo, snapshot),
+    git: buildGitSummary(repo, snapshot, root),
   };
 }
 

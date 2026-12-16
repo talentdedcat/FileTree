@@ -27,6 +27,7 @@ const ACTION_TO_TOOL: Record<string, string> = {
   delete_entry: 'app_delete_entry',
   search: 'app_search',
   git_changed: 'app_git_changed',
+  git_sync: 'app_git_sync',
   git_diff: 'app_git_diff',
   git_branches: 'app_git_branches',
   git_checkout: 'app_git_checkout',

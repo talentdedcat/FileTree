@@ -36,6 +36,8 @@ import {
   getGitStatus,
   listChangedFilesUnderRoot,
   listGitBranches,
+  readRepoMetaSignature,
+  syncGitWorkspace,
 } from './git.js';
 import { discoverWorkspaces, PrefsStore, resolveDefaultRoot } from './prefs.js';
 import { renderCsvTablePreview, renderDiffHtml, renderMarkdownPreview } from './preview.js';
@@ -109,11 +111,23 @@ function parseDataDir(argv: string[]): string {
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
   const WARM_FRESH_TTL_MS = 5000;
-  let warmBootstrap: { at: number; root: string; payload: Record<string, unknown> } | null = null;
+  let warmBootstrap: {
+    at: number;
+    root: string;
+    repoRoot: string;
+    gitMetaSig: string;
+    payload: Record<string, unknown>;
+  } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
   let cachedClientRoot: { resolved: boolean; value: string | undefined } = { resolved: false, value: undefined };
   let cachedDefaultHtml: string | null = null;
   let cachedUiAssets: UiAssetsBundle | null = null;
+
+  function isWarmGitMetaStale(): boolean {
+    if (!warmBootstrap || !warmBootstrap.repoRoot) return false;
+    const curSig = readRepoMetaSignature(warmBootstrap.repoRoot)?.sig ?? '';
+    return curSig !== warmBootstrap.gitMetaSig;
+  }
 
   try {
     if (!process.env.FILETREE_APP_HTML) {
@@ -137,7 +151,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
     }
     inFlightBootstrap = null;
     if (triggerRewarm) {
-      void computeBootstrap(undefined, false).catch(() => {});
+      void computeBootstrap(undefined, false, true).catch(() => {});
     }
   }
 
@@ -184,14 +198,15 @@ export function createFileTreeServer(dataDir: string): McpServer {
     const now = Date.now();
     if (!remember && !requestedRoot) {
       if (warmBootstrap) {
+        const metaChanged = isWarmGitMetaStale();
         const age = now - warmBootstrap.at;
-        if (age < WARM_FRESH_TTL_MS) {
+        if (!metaChanged && age < WARM_FRESH_TTL_MS) {
           return warmBootstrap.payload;
         }
         // Indefinite stale-while-revalidate: return cached snapshot in <0.5 ms even after
         // hours idle and refresh in background; `_stale: true` triggers silent client reconcile.
         if (!inFlightBootstrap) {
-          void computeBootstrap(undefined, false).catch(() => {});
+          void computeBootstrap(undefined, false, true).catch(() => {});
         }
         return { ...warmBootstrap.payload, _stale: true };
       }
@@ -199,10 +214,14 @@ export function createFileTreeServer(dataDir: string): McpServer {
         return inFlightBootstrap;
       }
     }
-    return computeBootstrap(requestedRoot, remember);
+    return computeBootstrap(requestedRoot, remember, false);
   }
 
-  function computeBootstrap(requestedRoot?: string, remember = false): Promise<Record<string, unknown>> {
+  function computeBootstrap(
+    requestedRoot?: string,
+    remember = false,
+    forceGitRefresh = false,
+  ): Promise<Record<string, unknown>> {
     const compute = async (): Promise<Record<string, unknown>> => {
       let prefs = await prefsStore.load();
       let candidateRoot = requestedRoot?.trim() || undefined;
@@ -210,7 +229,14 @@ export function createFileTreeServer(dataDir: string): McpServer {
         candidateRoot = await detectClientRootUri();
       }
       const root = await resolveDefaultRoot(candidateRoot, prefs);
-      if (!remember && warmBootstrap && warmBootstrap.root === root && Date.now() - warmBootstrap.at < WARM_FRESH_TTL_MS) {
+      if (
+        !remember &&
+        !forceGitRefresh &&
+        warmBootstrap &&
+        warmBootstrap.root === root &&
+        !isWarmGitMetaStale() &&
+        Date.now() - warmBootstrap.at < WARM_FRESH_TTL_MS
+      ) {
         return warmBootstrap.payload;
       }
       if (remember && requestedRoot) {
@@ -225,7 +251,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
           sortBy: prefs.sortBy,
           sortDir: prefs.sortDir,
           foldersFirst: prefs.foldersFirst,
-          forceGitRefresh: false,
+          forceGitRefresh,
         }),
       ]);
       const payload: Record<string, unknown> = {
@@ -236,7 +262,15 @@ export function createFileTreeServer(dataDir: string): McpServer {
         listing,
       };
       if (!requestedRoot || remember) {
-        warmBootstrap = { at: Date.now(), root, payload: { ...payload, kind: 'bootstrap' } };
+        const repoRoot = listing.git.isRepo ? listing.git.repoRoot : '';
+        const gitMetaSig = repoRoot ? (readRepoMetaSignature(repoRoot)?.sig ?? '') : '';
+        warmBootstrap = {
+          at: Date.now(),
+          root,
+          repoRoot,
+          gitMetaSig,
+          payload: { ...payload, kind: 'bootstrap' },
+        };
       }
       return payload;
     };
@@ -285,12 +319,28 @@ export function createFileTreeServer(dataDir: string): McpServer {
       let bootPayload: Record<string, unknown> | null = null;
       let bootStale = false;
       if (warmBootstrap) {
-        bootPayload = warmBootstrap.payload;
+        const metaChanged = isWarmGitMetaStale();
         const age = Date.now() - warmBootstrap.at;
-        if (age >= WARM_FRESH_TTL_MS) {
-          bootStale = true;
-          if (!inFlightBootstrap) {
-            void computeBootstrap(undefined, false).catch(() => {});
+        if (metaChanged) {
+          const freshPromise = inFlightBootstrap ?? computeBootstrap(undefined, false, true);
+          const quick = await Promise.race([
+            freshPromise.catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
+          ]);
+          if (quick) {
+            bootPayload = quick;
+            bootStale = false;
+          } else {
+            bootPayload = warmBootstrap.payload;
+            bootStale = true;
+          }
+        } else {
+          bootPayload = warmBootstrap.payload;
+          if (age >= WARM_FRESH_TTL_MS) {
+            bootStale = true;
+            if (!inFlightBootstrap) {
+              void computeBootstrap(undefined, false, true).catch(() => {});
+            }
           }
         }
       } else {
@@ -660,9 +710,34 @@ export function createFileTreeServer(dataDir: string): McpServer {
         const files = listChangedFilesUnderRoot(validRoot, snapshot);
         return okResult('ok', {
           kind: 'git_changed',
-          git: buildGitSummary(repo, snapshot),
+          git: buildGitSummary(repo, snapshot, validRoot),
           files,
         });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_git_sync',
+    {
+      description: 'Lightweight Git state synchronization returning changed files only when fingerprint changed.',
+      inputSchema: z.object({
+        root: z.string().min(1),
+        prevFingerprint: z.string().optional(),
+        forceRefresh: z.boolean().optional(),
+      }),
+      _meta: APP_ONLY_META,
+    },
+    async ({ root, prevFingerprint, forceRefresh }) => {
+      try {
+        const validRoot = validateRootDir(root);
+        const res = await syncGitWorkspace(validRoot, prevFingerprint || undefined, forceRefresh ?? true);
+        if (res.changed && warmBootstrap && warmBootstrap.root === validRoot) {
+          markWarmStale(true);
+        }
+        return okResult('ok', { kind: 'git_sync', ...res });
       } catch (err) {
         return errResult(err);
       }

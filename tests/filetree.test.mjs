@@ -104,6 +104,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(appTools.some((x) => x.name === 'app_bootstrap'), 'app_bootstrap fallback must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_branches'), 'app_git_branches must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_checkout'), 'app_git_checkout must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_git_sync'), 'app_git_sync must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_ui_assets'), 'app_ui_assets must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_render_preview'), 'app_render_preview must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
@@ -708,6 +709,70 @@ test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', asy
   assert.ok(settingsAssets.allThemesCss.includes('data-code-theme=tokyo'));
   const mdPreview = await core.handlers.render_preview({ kind: 'markdown', content: '# Sidecar\n`ok`' });
   assert.ok(mdPreview.html.includes('md-preview'));
+
+  // 3. Real-time Git sync verification (external git commands, nested untracked files, AM badge, subdir scope, git init)
+  await core.handlers.switch_root({ root: repoDir });
+  const sync1 = await core.handlers.git_sync({ root: repoDir });
+  assert.equal(sync1.changed, true);
+  assert.ok(sync1.fingerprint && sync1.fingerprint !== 'non-git');
+
+  // Unchanged repo returns changed:false without resending files list
+  const syncSame = await core.handlers.git_sync({ root: repoDir, prevFingerprint: sync1.fingerprint });
+  assert.equal(syncSame.changed, false);
+  assert.equal(syncSame.files, undefined);
+
+  // External `git checkout -b` must immediately invalidate SSR & repoCache (zero 20s TTL lag)
+  git(repoDir, ['checkout', '-q', '-b', 'external-live-branch']);
+  const syncBranch = await core.handlers.git_sync({ root: repoDir, prevFingerprint: sync1.fingerprint });
+  assert.equal(syncBranch.changed, true);
+  assert.equal(syncBranch.git.branch, 'external-live-branch');
+
+  // Switch back cleanly and test SSR immediate detection of external HEAD change
+  await core.handlers.bootstrap({});
+  git(repoDir, ['checkout', '-q', orig]);
+  const ssrAfterExternalCheckout = await core.renderIndexHtml(templateHtml);
+  const ssrAfterMatch = ssrAfterExternalCheckout.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
+  const ssrAfterData = JSON.parse(ssrAfterMatch[1]);
+  assert.equal(ssrAfterData.boot.listing.git.branch, orig, 'SSR Frame-1 HTML must immediately reflect external git checkout');
+
+  // Nested untracked file inside brand-new directory must appear individually with `?` badge (-uall)
+  fs.mkdirSync(path.join(repoDir, 'brand_new_dir'), { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'brand_new_dir', 'nested.ts'), 'export const v = 1;\n', 'utf8');
+  const syncUntracked = await core.handlers.git_sync({ root: repoDir, prevFingerprint: syncBranch.fingerprint });
+  assert.equal(syncUntracked.changed, true);
+  assert.ok(
+    syncUntracked.files.some((f) => f.relPath === 'brand_new_dir/nested.ts' && f.status.code === '?'),
+    'untracked file inside new folder must be individually reported',
+  );
+  const newDirListing = await core.handlers.list_dir({ root: repoDir, relPath: 'brand_new_dir' });
+  assert.equal(newDirListing.listing.entries.find((e) => e.name === 'nested.ts')?.gitStatus?.code, '?');
+
+  // Staged new file + subsequent unstaged edit must report exact AM badge
+  fs.writeFileSync(path.join(repoDir, 'staged_edit.txt'), 'v1\n', 'utf8');
+  git(repoDir, ['add', 'staged_edit.txt']);
+  fs.writeFileSync(path.join(repoDir, 'staged_edit.txt'), 'v2\n', 'utf8');
+  const syncAm = await core.handlers.git_sync({ root: repoDir, prevFingerprint: syncUntracked.fingerprint });
+  assert.equal(syncAm.changed, true);
+  assert.equal(syncAm.files.find((f) => f.relPath === 'staged_edit.txt')?.status.code, 'AM');
+
+  // Subdirectory workspace must scope git.changedCount to match git_changed.files.length
+  const subDirPath = path.join(repoDir, 'sub');
+  const subRootList = await core.handlers.list_dir({ root: subDirPath, relPath: '', forceGitRefresh: true });
+  const subChanged = await core.handlers.git_changed({ root: subDirPath, forceRefresh: true });
+  assert.equal(
+    subRootList.listing.git.changedCount,
+    subChanged.files.length,
+    'subdir workspace git.changedCount must match Changes tab count',
+  );
+  assert.ok(subRootList.listing.git.changedCount < syncAm.git.changedCount, 'subdir count should exclude outer root changes');
+
+  // External `git init` inside previously non-Git directory must transition isRepo false -> true immediately
+  const initSyncBefore = await core.handlers.git_sync({ root: nonGitDir });
+  assert.equal(initSyncBefore.git.isRepo, false);
+  git(nonGitDir, ['init', '-q']);
+  const initSyncAfter = await core.handlers.git_sync({ root: nonGitDir, prevFingerprint: initSyncBefore.fingerprint });
+  assert.equal(initSyncAfter.changed, true);
+  assert.equal(initSyncAfter.git.isRepo, true);
 
   console.log(`Sidecar SSR HTML: ${(ssrBytes / 1024).toFixed(1)} KiB rendered in ${ssrMs.toFixed(2)} ms (warm bootstrap: ${warmBootMs.toFixed(2)} ms)`);
 });

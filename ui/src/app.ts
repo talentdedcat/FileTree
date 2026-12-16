@@ -141,6 +141,7 @@ const state = {
   workspaces: [] as WorkspaceItem[],
   prefs: { ...DEFAULT_PREFS } as UserPrefs,
   git: { ...EMPTY_GIT } as GitSummary,
+  gitFingerprint: '',
   dirCache: new Map<string, DirListing>(),
   expanded: new Set<string>(['']),
   loadingDirs: new Set<string>(),
@@ -195,6 +196,10 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
 let settingsAssetsPromise: Promise<void> | null = null;
+let gitSyncInFlight = false;
+let lastGitSyncAt = 0;
+const GIT_SYNC_INTERVAL_MS = 3000;
+const GIT_SYNC_MIN_GAP_MS = 600;
 
 function ensureSettingsAssetsLoaded(): Promise<void> {
   if (settingsAssetsPromise) return settingsAssetsPromise;
@@ -666,6 +671,7 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
     if (!prefsDirtyLocally) state.prefs = prefs;
     if (listing) {
       state.git = listing.git ?? state.git;
+      state.gitFingerprint = state.git.fingerprint ?? state.gitFingerprint;
       state.dirCache.set('', listing);
     }
     if (!state.git.isRepo && state.paneTab === 'changes') {
@@ -688,6 +694,7 @@ function hydrateBootstrap(payload: Record<string, unknown>): void {
   state.workspaces = workspaces;
   state.prefs = prefs;
   state.git = listing?.git ?? { ...EMPTY_GIT };
+  state.gitFingerprint = state.git.fingerprint ?? '';
   if (!state.git.isRepo && state.paneTab === 'changes') {
     state.paneTab = 'files';
   }
@@ -733,12 +740,25 @@ async function switchRoot(newRoot: string): Promise<void> {
   });
 }
 
-async function loadDir(relPath: string, opts: { limit?: number; forceGitRefresh?: boolean } = {}): Promise<void> {
-  state.loadingDirs.add(relPath);
-  if (relPath === '') renderTreePane();
+function renderTopbarSafe(): void {
+  if (!elTopbar.contains(document.activeElement)) {
+    renderTopbar();
+  }
+}
+
+async function loadDir(
+  relPath: string,
+  opts: { limit?: number; forceGitRefresh?: boolean; silent?: boolean } = {},
+): Promise<void> {
+  const reqRoot = state.root;
+  const silent = Boolean(opts.silent);
+  if (!silent) {
+    state.loadingDirs.add(relPath);
+    if (relPath === '') renderTreePane();
+  }
   try {
     const res = await callAction<{ listing: DirListing }>('list_dir', {
-      root: state.root,
+      root: reqRoot,
       relPath,
       showHidden: state.prefs.showHidden,
       showGitDir: state.prefs.showGitDir,
@@ -749,25 +769,46 @@ async function loadDir(relPath: string, opts: { limit?: number; forceGitRefresh?
       limit: opts.limit,
       forceGitRefresh: opts.forceGitRefresh ?? false,
     });
+    if (state.root !== reqRoot) return;
     state.dirCache.set(relPath, res.listing);
     state.git = res.listing.git;
+    if (res.listing.git.fingerprint) {
+      state.gitFingerprint = res.listing.git.fingerprint;
+    }
   } catch (err) {
+    if (silent) {
+      // Quietly prune subdirectories removed externally (e.g. after git checkout or terminal rm).
+      if (relPath) {
+        state.expanded.delete(relPath);
+        state.dirCache.delete(relPath);
+      }
+      return;
+    }
     showToast(err instanceof Error ? err.message : String(err), 'err');
   } finally {
-    state.loadingDirs.delete(relPath);
-    renderTopbar();
-    renderTreePane();
-    renderStatusbar();
+    if (!silent) state.loadingDirs.delete(relPath);
+    if (state.root === reqRoot) {
+      if (silent) renderTopbarSafe();
+      else renderTopbar();
+      renderTreePane();
+      renderStatusbar();
+    }
   }
 }
 
-async function refreshExpandedDirs(forceGitRefresh = true): Promise<void> {
+async function refreshExpandedDirs(forceGitRefresh = true, silent = false): Promise<void> {
   const targets = [...state.expanded];
   if (!targets.includes('')) targets.unshift('');
-  await loadDir('', { forceGitRefresh });
+  // Evict collapsed cached directories so re-expanding them never shows stale Git badges.
+  for (const key of [...state.dirCache.keys()]) {
+    if (key !== '' && !state.expanded.has(key)) {
+      state.dirCache.delete(key);
+    }
+  }
+  await loadDir('', { forceGitRefresh, silent });
   const subTargets = targets.filter((p) => p !== '');
-  await Promise.all(subTargets.map((p) => loadDir(p, { forceGitRefresh: false })));
-  if (state.paneTab === 'changes') {
+  await Promise.all(subTargets.map((p) => loadDir(p, { forceGitRefresh: false, silent })));
+  if (state.paneTab === 'changes' && !silent) {
     await loadChangedFiles(false);
   }
 }
@@ -921,26 +962,31 @@ async function saveCurrentFile(force = false): Promise<boolean> {
   return savedOk;
 }
 
-async function loadCurrentDiff(): Promise<void> {
+async function loadCurrentDiff(silent = false): Promise<void> {
   const file = state.openFile;
   if (!file) return;
+  const reqAbs = file.absPath;
+  const reqRoot = state.root;
   state.viewerMode = 'diff';
   const activeTab = getActiveTab();
   if (activeTab) activeTab.viewerMode = 'diff';
-  state.loadingDiff = true;
-  renderViewerPane();
+  if (!silent) {
+    state.loadingDiff = true;
+    renderViewerPane();
+  }
   try {
     const res = await callAction<{ relPath: string; hasDiff: boolean; diff: string; diffHtml?: string; truncated: boolean }>(
       'git_diff',
-      { root: state.root, relPath: file.relPath },
+      { root: reqRoot, relPath: file.relPath },
     );
+    if (state.root !== reqRoot || state.openFile?.absPath !== reqAbs) return;
     state.diffData = res;
-    if (activeTab && activeTab.absPath === file.absPath) activeTab.diffData = res;
+    if (activeTab && activeTab.absPath === reqAbs) activeTab.diffData = res;
   } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err), 'err');
+    if (!silent) showToast(err instanceof Error ? err.message : String(err), 'err');
   } finally {
-    state.loadingDiff = false;
-    renderViewerPane();
+    if (!silent) state.loadingDiff = false;
+    if (state.openFile?.absPath === reqAbs) renderViewerPane();
   }
 }
 
@@ -980,22 +1026,146 @@ async function loadCurrentPreview(kind: 'markdown' | 'csv' | 'tsv'): Promise<voi
 }
 
 async function loadChangedFiles(forceRefresh = true): Promise<void> {
+  const reqRoot = state.root;
   state.loadingChanges = true;
   renderTreePane();
   try {
     const res = await callAction<{ git: GitSummary; files: ChangedFileItem[] }>('git_changed', {
-      root: state.root,
+      root: reqRoot,
       forceRefresh,
     });
+    if (state.root !== reqRoot) return;
     state.git = res.git;
+    if (res.git.fingerprint) state.gitFingerprint = res.git.fingerprint;
     state.changedFiles = res.files;
   } catch (err) {
     showToast(err instanceof Error ? err.message : String(err), 'err');
   } finally {
     state.loadingChanges = false;
-    renderTopbar();
+    renderTopbarSafe();
     renderTreePane();
     renderStatusbar();
+  }
+}
+
+async function reloadCleanOpenTabsAfterExternalBranchChange(): Promise<void> {
+  const cleanTabs = state.openTabs.filter((tab) => !tab.dirty);
+  if (cleanTabs.length === 0) return;
+  const reqRoot = state.root;
+  const missingAbs: string[] = [];
+  for (const tab of cleanTabs) {
+    try {
+      const res = await callAction<{ file: FileReadResult }>('read_file', {
+        root: reqRoot,
+        relPath: tab.relPath,
+      });
+      if (state.root !== reqRoot) return;
+      if (tab.dirty) continue;
+      tab.file = res.file;
+      tab.editDraft = res.file.content ?? '';
+      tab.diffData = null;
+      if (state.activeTabPath === tab.absPath) {
+        syncStateFromTab(tab);
+      }
+    } catch {
+      if (!tab.dirty) missingAbs.push(tab.absPath);
+    }
+  }
+  for (const abs of missingAbs) {
+    forceCloseTab(abs);
+  }
+  renderViewerPane();
+  renderStatusbar();
+}
+
+/**
+ * Lightweight background/focus Git synchronization.
+ * Skips DOM work completely when the repository fingerprint is unchanged, and
+ * refreshes expanded folders, branch badges, Changes list, and open Diff view
+ * smoothly whenever external Git commands or edits occur.
+ */
+async function syncGitState(opts: { immediate?: boolean } = {}): Promise<void> {
+  if (gitSyncInFlight || !state.bootstrapped || !state.root || state.loadingRoot) return;
+  if (state.branchSwitching || state.saving || state.inlineOp || state.modal) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const now = Date.now();
+  if (!opts.immediate && now - lastGitSyncAt < GIT_SYNC_MIN_GAP_MS) return;
+
+  const reqRoot = state.root;
+  gitSyncInFlight = true;
+  lastGitSyncAt = now;
+  try {
+    const res = await callAction<{
+      changed: boolean;
+      fingerprint: string;
+      git: GitSummary;
+      files?: ChangedFileItem[];
+    }>('git_sync', {
+      root: reqRoot,
+      prevFingerprint: state.gitFingerprint || undefined,
+      forceRefresh: true,
+    });
+    if (state.root !== reqRoot) return;
+    if (!res.changed) {
+      if (res.fingerprint) state.gitFingerprint = res.fingerprint;
+      return;
+    }
+
+    const prevRepo = state.git.isRepo;
+    const prevBranch = state.git.branch;
+    const prevDetached = state.git.isDetached;
+    const branchChanged =
+      prevRepo &&
+      res.git.isRepo &&
+      (prevBranch !== res.git.branch || prevDetached !== res.git.isDetached);
+
+    state.git = res.git;
+    state.gitFingerprint = res.fingerprint || res.git.fingerprint || '';
+    const prevOpenFileGitKey = state.openFile?.gitStatus
+      ? `${state.openFile.gitStatus.code}:${state.openFile.gitStatus.staged ? 1 : 0}${state.openFile.gitStatus.unstaged ? 1 : 0}`
+      : '';
+    if (Array.isArray(res.files)) {
+      state.changedFiles = res.files;
+      const byRel = new Map(res.files.map((item) => [item.relPath, item.status]));
+      for (const tab of state.openTabs) {
+        tab.file.gitStatus = byRel.get(tab.relPath);
+        tab.diffData = null;
+      }
+      if (state.openFile) {
+        state.openFile.gitStatus = byRel.get(state.openFile.relPath);
+      }
+    }
+    const nextOpenFileGitKey = state.openFile?.gitStatus
+      ? `${state.openFile.gitStatus.code}:${state.openFile.gitStatus.staged ? 1 : 0}${state.openFile.gitStatus.unstaged ? 1 : 0}`
+      : '';
+    if (!state.git.isRepo && state.paneTab === 'changes') {
+      state.paneTab = 'files';
+    }
+
+    renderTopbarSafe();
+    renderStatusbar();
+    const editingNow = document.activeElement?.id === 'editor-textarea';
+    if (state.openFile && !editingNow && (prevRepo !== state.git.isRepo || prevOpenFileGitKey !== nextOpenFileGitKey)) {
+      renderViewerPane();
+    }
+    if (state.paneTab === 'changes') renderTreePane();
+
+    // Refresh expanded tree listings silently using the fresh status snapshot just populated by git_sync.
+    const followUps: Promise<unknown>[] = [refreshExpandedDirs(false, true)];
+    if (state.branchOpen && state.git.isRepo) {
+      followUps.push(loadGitBranches());
+    }
+    if (state.viewerMode === 'diff' && state.openFile) {
+      followUps.push(loadCurrentDiff(true));
+    }
+    if (branchChanged) {
+      followUps.push(reloadCleanOpenTabsAfterExternalBranchChange());
+    }
+    await Promise.all(followUps);
+  } catch {
+    // Keep current UI intact on transient background sync errors.
+  } finally {
+    gitSyncInFlight = false;
   }
 }
 
@@ -1096,6 +1266,7 @@ function switchGitBranch(branch: string, opts: { kind?: 'local' | 'remote'; crea
           create: opts.create,
         });
         state.git = res.git;
+        state.gitFingerprint = res.git.fingerprint ?? '';
         state.branchOpen = false;
         state.branchSwitching = false;
         state.branchFilter = '';
@@ -3908,6 +4079,21 @@ function mountShell(): void {
       ev.returnValue = '';
     }
   });
+
+  // Live Git synchronization: refresh immediately on tab return/focus and gently while visible.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void syncGitState({ immediate: true });
+    }
+  });
+  window.addEventListener('focus', () => {
+    void syncGitState();
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void syncGitState();
+    }
+  }, GIT_SYNC_INTERVAL_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -3947,7 +4133,7 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
       if (state.contextMenu) renderOverlay();
     },
     onStaleRefresh: () => {
-      if (state.root) void loadDir('', { forceGitRefresh: true });
+      if (state.root) void refreshExpandedDirs(true, true);
     },
   });
 

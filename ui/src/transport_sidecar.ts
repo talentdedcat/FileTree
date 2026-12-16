@@ -53,6 +53,7 @@ const READ_ACTIONS = new Set([
   'read_file',
   'search',
   'git_changed',
+  'git_sync',
   'git_diff',
   'git_branches',
   'explain_ignore',
