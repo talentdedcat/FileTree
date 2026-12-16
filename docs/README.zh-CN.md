@@ -21,22 +21,32 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 
 ## 界面预览
 
-> 以下示意图用于展示界面结构、状态样式与交互布局，编辑区采用抽象色条占位，不展示任何具体项目代码内容。
+> 以下均为 FileTree 真实运行界面直接截取（使用通用占位示例目录，不含任何实际项目代码）。
 
 <p align="center">
-  <img src="../assets/preview-explorer.svg" alt="FileTree 右侧辅助栏文件树、gitignore 虚化、VS Code 多标签页与悬浮引用小标示例" width="880">
+  <img src="../assets/preview-explorer.png" alt="FileTree 右侧辅助栏主界面、gitignore 虚化与 VS Code 多标签页实机截图" width="880">
 </p>
-<p align="center"><sub>右侧常驻 Sidecar 界面：实时 <code>.gitignore</code> 虚化斜体、VS Code 矢量图标与多标签页、打开即编辑及选区悬浮引用小标。</sub></p>
+<p align="center"><sub>右侧常驻 Sidecar 主界面：实时 <code>.gitignore</code> 虚化斜体、Material 文件夹徽章、VS Code 多标签页与打开即编辑。</sub></p>
 
 <p align="center">
-  <img src="../assets/preview-git-and-nongit.svg" alt="FileTree Git 分支切换与非 Git 目录模式对比示例" width="880">
+  <img src="../assets/preview-branch.png" alt="FileTree 实时 Git 分支切换弹窗实机截图" width="880">
 </p>
-<p align="center"><sub>左：实时同步的 Git 分支切换与状态徽章 · 右：非 Git 本地目录清爽模式（顶栏虚线 <code>No Git / 非 Git</code> 标识、自动隐藏变更页签与 Diff 按钮）。</sub></p>
+<p align="center"><sub>Git 分支切换弹窗：支持本地/远程跟踪分支切换、新建分支及与外部终端 Git 操作实时同步。</sub></p>
 
 <p align="center">
-  <img src="../assets/preview-themes-and-updates.svg" alt="FileTree 10 套主题、8 种文件夹形态与自动 Release 更新提示示例" width="880">
+  <img src="../assets/preview-nongit.png" alt="FileTree 非 Git 本地目录模式实机截图" width="880">
 </p>
-<p align="center"><sub>左：10 套全界面主题、8 种 VS Code 文件夹形态与 Git Ignore 设置 · 右：可选的 GitHub Release 自动更新横幅与详情弹窗。</sub></p>
+<p align="center"><sub>非 Git 本地目录模式：顶栏虚线 <code>No Git / 非 Git</code> 标识、左下角 <code>Local folder · No Git</code>，自动隐藏变更页签与 Diff 按钮。</sub></p>
+
+<p align="center">
+  <img src="../assets/preview-settings.png" alt="FileTree 设置面板 10 套主题与 8 种文件夹形态实机截图" width="880">
+</p>
+<p align="center"><sub>设置面板：10 套全界面 VS Code 主题、8 种文件夹形态、6 套文件夹色盘与 Git Ignore 样式控制。</sub></p>
+
+<p align="center">
+  <img src="../assets/preview-update.png" alt="FileTree GitHub Release 自动更新横幅与详情弹窗实机截图" width="880">
+</p>
+<p align="center"><sub>可选的 GitHub Release 自动检测更新横幅与详情弹窗（一键复制升级命令、支持忽略单个版本）。</sub></p>
 
 ## 核心亮点
 

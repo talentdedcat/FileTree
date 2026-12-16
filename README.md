@@ -30,22 +30,32 @@ management.
 
 ## Interface Preview
 
-> Visual layout mockups below illustrate the UI structure with abstract placeholder bars rather than real project code.
+> Real screenshots captured directly from the live FileTree Sidecar UI using generic placeholder demo files.
 
 <p align="center">
-  <img src="assets/preview-explorer.svg" alt="FileTree right-pane explorer, gitignore dimming, VS Code tabs, and floating selection cite chip" width="880">
+  <img src="assets/preview-explorer.png" alt="FileTree right-pane explorer with live gitignore dimming, VS Code tabs, and syntax highlighting" width="880">
 </p>
-<p align="center"><sub>Right-hand Sidecar pane: live <code>.gitignore</code> dimming &amp; italics, VS Code icons/tabs, syntax-highlighted editing, and floating selection citation.</sub></p>
+<p align="center"><sub>Right-hand Sidecar pane: live <code>.gitignore</code> dimming &amp; italics, Material folder badges, VS Code tabs, and immediate inline editing.</sub></p>
 
 <p align="center">
-  <img src="assets/preview-git-and-nongit.svg" alt="FileTree live Git branch switcher vs non-Git local folder mode" width="880">
+  <img src="assets/preview-branch.png" alt="FileTree interactive Git branch switcher popover" width="880">
 </p>
-<p align="center"><sub>Left: live-synced Git branch switcher &amp; status badges · Right: clean non-Git local directory mode (dashed <code>No Git</code> pill, hidden Changes tab &amp; Diff button).</sub></p>
+<p align="center"><sub>Interactive Git branch switcher (local &amp; remote tracking branches, create from <code>HEAD</code>, live sync with external Git commands).</sub></p>
 
 <p align="center">
-  <img src="assets/preview-themes-and-updates.svg" alt="FileTree 10 IDE themes, 8 folder icon styles, and automatic GitHub Release update notification" width="880">
+  <img src="assets/preview-nongit.png" alt="FileTree non-Git local folder mode" width="880">
 </p>
-<p align="center"><sub>Left: 10 full-surface IDE themes, 8 VS Code folder styles &amp; Git Ignore styling · Right: optional automatic GitHub Release update banner &amp; modal.</sub></p>
+<p align="center"><sub>Non-Git local folder mode: dashed <code>No Git</code> top-bar badge, <code>Local folder · No Git</code> status bar, and automatic hiding of Changes tab &amp; Diff button.</sub></p>
+
+<p align="center">
+  <img src="assets/preview-settings.png" alt="FileTree Settings popover with 10 IDE themes, 8 VS Code folder icon styles, 6 palettes, and Git Ignore controls" width="880">
+</p>
+<p align="center"><sub>Settings popover: 10 full-surface IDE themes, 8 VS Code folder icon styles, 6 folder palettes, Git Ignore styling, and update banner preview.</sub></p>
+
+<p align="center">
+  <img src="assets/preview-update.png" alt="FileTree automatic GitHub Release update notification banner and modal" width="880">
+</p>
+<p align="center"><sub>Optional automatic GitHub Release update banner &amp; details modal with one-click copyable upgrade command.</sub></p>
 
 ## Highlights
 

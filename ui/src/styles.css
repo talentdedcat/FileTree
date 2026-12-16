@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   /* Default Light Theme: One Pro / Cursor Modern Light */
   --bg-1: #ffffff;
   --bg-2: #f5f6f9;
@@ -50,6 +50,7 @@
 
 /* Default Dark Theme: One Dark Pro / Cursor Modern Dark */
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg-1: #23272e;
   --bg-2: #1c1f25;
   --bg-3: #2c313c;
@@ -2966,6 +2967,12 @@ kbd {
   transform: translateY(0);
 }
 
+/* Theme-aware thin scrollbars across popovers, tree, and modals */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bd-1) transparent;
+}
+
 /* Automatic GitHub Release update notification banner, badge dot, and modal */
 .icon-btn.has-update {
   position: relative;
@@ -3182,8 +3189,8 @@ kbd {
 .update-cmd-box {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 9px;
+  gap: 8px;
+  padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid var(--bd-2);
   background: var(--bg-2);
@@ -3193,9 +3200,10 @@ kbd {
   min-width: 0;
   font-family: var(--mono);
   font-size: 11px;
+  line-height: 1.45;
   color: var(--txt-1);
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 .btn-link {
   text-decoration: none;
