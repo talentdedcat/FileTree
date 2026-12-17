@@ -7,14 +7,14 @@
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="仅支持 Antigravity App" src="https://img.shields.io/badge/Antigravity-仅支持_Desktop_App-d97706?style=flat">
     <img alt="Antigravity MCP App" src="https://img.shields.io/badge/UI-MCP_App-2563eb?style=flat">
-    <img alt="版本 v1.2.3" src="https://img.shields.io/badge/release-v1.2.3-1683c7?style=flat">
+    <img alt="版本 v1.2.4" src="https://img.shields.io/badge/release-v1.2.4-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>
   <p><strong>启动预热 MCP App 右侧栏</strong> · <strong>原生输入框引用胶囊</strong> · <strong>Git 分支切换</strong> · <strong>VS Code 多标签页</strong></p>
 </div>
 
-FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（启动预热 MCP App + Skill）。右侧辅助栏（`aux_pane`）与左侧全页视图（`global`）统一运行在随 Antigravity 启动自动拉起的本地 stdio MCP 服务端上（`"command": "node"`，预热工作区与首帧 SSR HTML 内存缓存），并通过 Antigravity 官方 `app.updateModelContext()` 接口，支持点击文件、右键选区或点击代码选区右上角悬浮小标，**真正在 Gemini 对话输入框上方依次生成可见的引用胶囊**。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
+FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（启动预热 MCP App + Skill）。专注于右侧辅助栏（`aux_pane` / Pin Tab，不占用左侧栏入口），运行在随 Antigravity 启动自动拉起的本地 stdio MCP 服务端上（`"command": "node"`，预热工作区与首帧 SSR HTML 内存缓存），并通过 Antigravity 官方 `app.updateModelContext()` 接口，支持点击文件、右键选区或点击代码选区右上角悬浮小标，**真正在 Gemini 对话输入框上方依次生成可见的引用胶囊**。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
 
 > [!IMPORTANT]
 > **仅支持 Antigravity Desktop App 使用。** FileTree 的 MCP App 可视化界面**只能**在 **Antigravity 桌面端 App** 中打开和使用；纯终端 `agy` CLI **无法**显示图形界面，仅用于命令行安装、校验与卸载插件。
@@ -50,9 +50,9 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 
 ## 核心亮点
 
-- **随 Antigravity 启动自动预热（统一 MCP App `aux_pane` + `global`）**：
-  - 通过 `"command": "node"` 直接启动（支持 Antigravity 内置 Node 运行时兜底，无额外 shell 启动开销）并配置 `open_file_explorer` 预注册（`"eager": true`），开启 Antigravity 即自动连接并后台常驻。
-  - MCP `initialize` 完成后立即探测工作区、预热 Git 状态并在内存中预烘焙首帧 SSR HTML（仅内联当前主题与语言，设置面板与预览 CSS 懒加载，永久 SWR 缓存），打开后由宿主 5 帧 LRU 机制常驻内存，切换标签页零重载。
+- **随 Antigravity 启动自动预热（右侧辅助栏专属 MCP App `aux_pane`）**：
+  - 通过 `"command": "node"` 直接启动（支持 Antigravity 内置 Node 运行时兜底，无额外 shell 启动开销）并配置 `open_file_explorer` 预注册（`"eager": true`），开启 Antigravity 即自动连接并后台常驻；不向左侧栏塞入多余入口。
+  - MCP `initialize` 完成后立即探测工作区、预热 Git 状态并在内存中预烘焙首帧 SSR HTML（仅内联当前主题与语言，手动打开零重复传树、零二次闪刷，编辑器样式与 35+ 语言关键词词典在首帧画完后后台静默预热）；右键标签页选择 **Pin Tab** 固定一次后，配合 `Cmd/Ctrl+Shift+B` 即可 **0 ms** 瞬开收起。
 - **实时 Git 同步、分支切换与非 Git 目录优雅兼容**：
   - 基于 `.git` 元数据指纹（`HEAD`、当前 ref、`index`、`refs`、`.gitignore`）与零闪烁前台静默同步，终端执行 `git checkout / add / commit / reset / init` 或 Agent 改文件后，分支、变更计数、树徽章（`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`）、「变更」页与 `Diff` 视图自动实时更新。
   - 点击顶栏或左下角状态栏的分支胶囊即可搜索、切换本地/远程跟踪分支，或直接基于 `HEAD` 新建分支，内置未保存编辑保护与已开标签页自动刷新。
@@ -98,7 +98,8 @@ agy plugin install ./FileTree
 ## 使用方式
 
 1. 在 **Customizations > Installed** 中启用 **FileTree**（热生效，无需重启）。
-2. 在右侧辅助栏点击 **`+`** 菜单或 **Overview > Plugins** 选择 **FileTree** 立即打开（也可从左侧栏打开全页视图）。
+2. 在右侧辅助栏点击 **`+`** 菜单或 **Overview > Plugins** 选择 **FileTree** 打开。
+   - **推荐技巧（0 ms 切换）**：首次打开后右键 **FileTree** 标签页选 **Pin Tab（固定标签页）**，平时用 `Cmd+Shift+B`（macOS）或 `Ctrl+Shift+B`（Linux / Windows）折叠/展开右侧栏，无需每次关闭重开。
 3. 点击文件夹懒加载展开，点击任意文本文件立即查看与编辑；点击文件顶部路径面包屑中的任意上级目录名即可直接返回并定位到该目录。
 4. 点击右上角设置图标可随时切换 **10 套代码主题**、**8 种 VS Code 文件夹形态**、**6 套文件夹色盘**、**Git Ignore 显示模式 / 斜体 / 柔焦模糊 / 透明度**、排序规则、隐藏文件显示及 **中文 / EN** 界面语言。
 

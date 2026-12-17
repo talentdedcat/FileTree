@@ -2,7 +2,7 @@
  * MCP App stdio server for the FileTree Antigravity plugin.
  *
  * Exposes a lightweight, Git-aware file explorer as an Antigravity MCP App
- * (side pane + full-page sidebar + inline chat) with lazy tree loading,
+ * (right-hand side pane `aux_pane` + inline chat) with lazy tree loading,
  * exact gitignore evaluation, file viewing/editing, diffing, search, and CRUD.
  */
 
@@ -61,10 +61,7 @@ const APP_URI = 'ui://filetree/app.html';
 const PANE_META = {
   ui: { resourceUri: APP_URI },
   'com.google.antigravity/ui': {
-    entrypoints: [
-      { type: 'aux_pane', title: 'FileTree' },
-      { type: 'global', title: 'FileTree' },
-    ],
+    entrypoints: [{ type: 'aux_pane', title: 'FileTree' }],
   },
 } as const;
 
@@ -250,7 +247,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
 
   const server = new McpServer({
     name: 'filetree',
-    version: '1.2.3',
+    version: '1.2.4',
   });
 
   // Re-evaluate host workspace roots as soon as Antigravity completes MCP initialize
@@ -541,14 +538,14 @@ export function createFileTreeServer(dataDir: string): McpServer {
   );
 
   // -------------------------------------------------------------------------
-  // Public entrypoint tool (visible to the model & side pane / sidebar menus)
+  // Public entrypoint tool (visible to the model & right-hand side pane menu)
   // -------------------------------------------------------------------------
   server.registerTool(
     'open_file_explorer',
     {
       title: 'FileTree',
       description:
-        'Open the lightweight Git-aware FileTree explorer in the side pane or sidebar to browse, view, edit, rename, create, search, and delete workspace files with gitignore styling.',
+        'Open the lightweight Git-aware FileTree explorer in the right-hand side pane to browse, view, edit, rename, create, search, and delete workspace files with gitignore styling.',
       inputSchema: z.object({
         root: z.string().optional().describe('Optional workspace directory path to open.'),
         file: z.string().optional().describe('Optional relative or absolute file path to open immediately.'),
@@ -557,7 +554,6 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async (args) => {
       try {
-        let prefs = await prefsStore.load();
         let requestedRoot = args?.root?.trim() || '';
         let initialFileRel = '';
 
@@ -589,6 +585,17 @@ export function createFileTreeServer(dataDir: string): McpServer {
         const text = `Opened FileTree at ${root} (${listing.totalCount} entries, ${gitLabel}).${
           initialFileRel ? ` Selected file: ${initialFileRel}.` : ''
         }`;
+
+        // Manual side-pane opens pass `{}` while `ui://filetree/app.html` already
+        // inlines the warm SSR bootstrap payload; avoid sending a duplicate full
+        // directory listing over Remote SSH and triggering a second full render.
+        if (!requestedRoot && !initialFileRel) {
+          return okResult(text, {
+            kind: 'bootstrap_ack',
+            root,
+            stale: Boolean(payload._stale),
+          });
+        }
 
         return okResult(text, {
           ...payload,
@@ -1046,9 +1053,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
   server.registerTool(
     'app_ui_assets',
     {
-      description: 'Return lazy-loaded UI assets (all theme CSS + folder styles for Settings, or secondary language pack).',
+      description: 'Return lazy-loaded UI assets (all theme CSS + folder styles for Settings, editor CSS + syntax keywords, or secondary language pack).',
       inputSchema: z.object({
-        kind: z.enum(['settings', 'lang']),
+        kind: z.enum(['settings', 'lang', 'editor']),
         lang: z.enum(['zh', 'en']).optional(),
       }),
       _meta: APP_ONLY_META,
@@ -1064,6 +1071,13 @@ export function createFileTreeServer(dataDir: string): McpServer {
             kind: 'ui_assets_settings',
             allThemesCss: assets.allThemesCss,
             folderStyles: assets.folderStyles,
+          });
+        }
+        if (kind === 'editor') {
+          return okResult('ok', {
+            kind: 'ui_assets_editor',
+            editorCss: assets.editorCss ?? '',
+            highlightKeywords: assets.highlightKeywords ?? {},
           });
         }
         const targetLang = lang === 'en' ? 'en' : 'zh';

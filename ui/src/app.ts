@@ -10,6 +10,8 @@ import {
   escapeHtml,
   getLanguageAccentColor,
   getLanguageDisplayName,
+  hasHighlightKeywords,
+  installHighlightKeywords,
   renderEditorHighlightHtml,
   renderHighlightedCode,
 } from './highlight.js';
@@ -208,6 +210,7 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
 let settingsAssetsPromise: Promise<boolean> | null = null;
+let editorAssetsPromise: Promise<boolean> | null = null;
 let settingsToggleSeq = 0;
 let gitSyncInFlight = false;
 let lastGitSyncAt = 0;
@@ -221,6 +224,45 @@ let lastFlatFileClick: { rel: string; at: number } | null = null;
 let lastTabClick: { absPath: string; at: number } | null = null;
 let upgradePollTimer: ReturnType<typeof setTimeout> | null = null;
 const UPGRADE_POLL_MS = 450;
+
+function ensureEditorAssetsLoaded(): Promise<boolean> {
+  if (document.getElementById('ft-editor-css') && hasHighlightKeywords()) {
+    return Promise.resolve(true);
+  }
+  if (editorAssetsPromise) return editorAssetsPromise;
+  editorAssetsPromise = callAction<{
+    editorCss?: string;
+    highlightKeywords?: Record<string, string>;
+  }>('ui_assets', { kind: 'editor' })
+    .then((res) => {
+      if (res.editorCss && !document.getElementById('ft-editor-css')) {
+        const styleEl = document.createElement('style');
+        styleEl.id = 'ft-editor-css';
+        const baseStyle = document.getElementById('ft-base-css') as HTMLStyleElement | null;
+        if (baseStyle?.nonce) styleEl.nonce = baseStyle.nonce;
+        styleEl.textContent = res.editorCss;
+        document.head.appendChild(styleEl);
+      }
+      if (res.highlightKeywords) {
+        installHighlightKeywords(res.highlightKeywords);
+      }
+      // If a file was already open, refresh syntax overlay with the installed keyword tables.
+      if (state.openFile) {
+        const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+        if (hl && state.viewerMode === 'edit') {
+          hl.innerHTML = renderEditorHighlightHtml(state.editDraft, state.openFile.ext, state.openFile.name, state.highlightLine);
+        } else if (state.viewerMode === 'code') {
+          renderViewerPane();
+        }
+      }
+      return Boolean(document.getElementById('ft-editor-css'));
+    })
+    .catch(() => {
+      editorAssetsPromise = null;
+      return false;
+    });
+  return editorAssetsPromise;
+}
 
 function ensureSettingsAssetsLoaded(): Promise<boolean> {
   if (settingsAssetsPromise) return settingsAssetsPromise;
@@ -959,12 +1001,15 @@ async function openFileRel(
   renderStatusbar();
   try {
     const knownEntry = findEntryByRel(relPath);
-    const res = await callAction<{ file: FileReadResult }>('read_file', {
-      root: reqRoot,
-      relPath,
-      maxBytes: opts.maxBytes,
-      knownIgnored: knownEntry ? knownEntry.ignored : undefined,
-    });
+    const [res] = await Promise.all([
+      callAction<{ file: FileReadResult }>('read_file', {
+        root: reqRoot,
+        relPath,
+        maxBytes: opts.maxBytes,
+        knownIgnored: knownEntry ? knownEntry.ignored : undefined,
+      }),
+      ensureEditorAssetsLoaded(),
+    ]);
     if (seq !== openFileReqSeq || state.root !== reqRoot) return;
     const finalPreview = pendingOpen?.seq === seq ? pendingOpen.preview : preview;
     const finalHighlightLine = pendingOpen?.seq === seq ? pendingOpen.highlightLine : opts.highlightLine;
@@ -3232,7 +3277,7 @@ function renderOverlay(): void {
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.3')}</span>
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.4')}</span>
                 ${
                   state.checkingUpdate
                     ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`
@@ -4535,6 +4580,14 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
   }
 
   await connectPromise;
+
+  // Silently pre-warm editor CSS + syntax keyword dictionaries right after Frame 1 paints
+  // so opening the first code file still highlights in 0 ms while keeping initial HTML slim.
+  setTimeout(() => {
+    if (state.bootstrapped) {
+      void ensureEditorAssetsLoaded();
+    }
+  }, 100);
 
   // Resume tracking any in-flight background upgrade if the pane was reopened mid-upgrade.
   setTimeout(() => {

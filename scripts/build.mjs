@@ -1,8 +1,8 @@
 /**
- * Build script for the FileTree Antigravity MCP App plugin (`aux_pane` + `global`).
+ * Build script for the FileTree Antigravity MCP App plugin (`aux_pane` side pane).
  *
  * Produces:
- *   1. ui/dist/ui_assets.json  (per-theme CSS, lazy settings/preview CSS, per-language i18n, folder style SVGs)
+ *   1. ui/dist/ui_assets.json  (per-theme CSS, lazy settings/editor/preview CSS, keyword tables, per-language i18n, folder style SVGs)
  *   2. server/dist/server.mjs  (boot-pre-warmed MCP App stdio server bundle)
  *   3. ui/dist/app.html        (slim classic-IIFE MCP App HTML shell with SSR slots)
  */
@@ -73,6 +73,10 @@ async function buildCssAndAssets() {
   baseRaw = folderBlock.rest;
   const previewBlock = extractMarkedBlock(baseRaw, '/* @PREVIEW_CSS_START */', '/* @PREVIEW_CSS_END */');
   baseRaw = previewBlock.rest;
+  const editorBlock = extractMarkedBlock(baseRaw, '/* @EDITOR_CSS_START */', '/* @EDITOR_CSS_END */');
+  baseRaw = editorBlock.rest;
+  const imageBlock = extractMarkedBlock(baseRaw, '/* @IMAGE_CSS_START */', '/* @IMAGE_CSS_END */');
+  baseRaw = imageBlock.rest;
   const settingsBlock = extractMarkedBlock(baseRaw, '/* @SETTINGS_CSS_START */', '/* @SETTINGS_CSS_END */');
   baseRaw = settingsBlock.rest;
   const settingsUpdateBlock = extractMarkedBlock(
@@ -85,16 +89,17 @@ async function buildCssAndAssets() {
   const codeBuckets = splitThemeSection(codeBlock.block, 'data-code-theme');
   const folderBuckets = splitThemeSection(folderBlock.block, 'data-folder-theme');
 
-  const [baseCss, codeEntries, folderEntries, allThemesCss, previewCss] = await Promise.all([
+  const [baseCss, codeEntries, folderEntries, allThemesCss, previewCss, editorCss] = await Promise.all([
     minifyCss(baseRaw),
     Promise.all([...codeBuckets.entries()].map(async ([id, css]) => [id, await minifyCss(css)])),
     Promise.all([...folderBuckets.entries()].map(async ([id, css]) => [id, await minifyCss(css)])),
     minifyCss(codeBlock.block + '\n' + folderBlock.block + '\n' + settingsBlock.block + '\n' + settingsUpdateBlock.block),
     minifyCss(previewBlock.block),
+    minifyCss(editorBlock.block + '\n' + imageBlock.block),
   ]);
 
-  // Bundle and load pure-data TS modules (i18n_locales.ts & folder_styles.ts) cleanly in memory.
-  const [i18nBundle, folderStyleBundle] = await Promise.all([
+  // Bundle and load pure-data TS modules (i18n_locales, folder_styles, highlight_keywords) cleanly in memory.
+  const [i18nBundle, folderStyleBundle, kwBundle] = await Promise.all([
     build({
       entryPoints: [path.join(rootDir, 'ui', 'src', 'i18n_locales.ts')],
       bundle: true,
@@ -107,18 +112,27 @@ async function buildCssAndAssets() {
       format: 'esm',
       write: false,
     }),
+    build({
+      entryPoints: [path.join(rootDir, 'ui', 'src', 'highlight_keywords.ts')],
+      bundle: true,
+      format: 'esm',
+      write: false,
+    }),
   ]);
 
   const i18nMod = await import('data:text/javascript;base64,' + Buffer.from(i18nBundle.outputFiles[0].text).toString('base64'));
   const folderStyleMod = await import(
     'data:text/javascript;base64,' + Buffer.from(folderStyleBundle.outputFiles[0].text).toString('base64')
   );
+  const kwMod = await import('data:text/javascript;base64,' + Buffer.from(kwBundle.outputFiles[0].text).toString('base64'));
 
   const assets = {
     codeThemes: Object.fromEntries(codeEntries),
     folderThemes: Object.fromEntries(folderEntries),
     allThemesCss,
     previewCss,
+    editorCss,
+    highlightKeywords: kwMod.HIGHLIGHT_KEYWORD_GROUPS,
     folderStyles: folderStyleMod.FOLDER_STYLE_SVGS,
     i18n: {
       zh: i18nMod.ZH_RAW,

@@ -7,7 +7,7 @@
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="Antigravity Desktop App Only" src="https://img.shields.io/badge/Antigravity-Desktop_App_Only-d97706?style=flat">
     <img alt="Antigravity MCP App" src="https://img.shields.io/badge/UI-MCP_App-2563eb?style=flat">
-    <img alt="release v1.2.3" src="https://img.shields.io/badge/release-v1.2.3-1683c7?style=flat">
+    <img alt="release v1.2.4" src="https://img.shields.io/badge/release-v1.2.4-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
@@ -15,12 +15,13 @@
 </div>
 
 FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
-(boot-pre-warmed MCP App + Skill). Both the right-hand auxiliary pane
-(`aux_pane`) and full-page sidebar (`global`) run over a single eager-loaded
-local stdio MCP server (`"command": "node"`) that starts when Antigravity
-launches, pre-bakes Frame-1 SSR HTML in memory, and uses Antigravity's official
-`app.updateModelContext()` API so citing files, folders, or selected code ranges
-renders real sequential pills directly above the Gemini chat composer. It
+(boot-pre-warmed MCP App + Skill). It lives cleanly in the right-hand auxiliary
+pane (`aux_pane` / Pin Tab — zero left-sidebar clutter), runs on a single
+eager-loaded local stdio MCP server (`"command": "node"`) that starts when
+Antigravity launches, pre-bakes Frame-1 SSR HTML in memory, and uses
+Antigravity's official `app.updateModelContext()` API so citing files, folders,
+or selected code ranges renders real sequential pills directly above the Gemini
+chat composer. It
 provides authentic `.gitignore` dimming and italics, interactive Git branch
 switching (with clean non-Git folder handling), VS Code-style vector icons and
 tabs, 35+ language syntax highlighting, immediate inline editing, delayed
@@ -61,14 +62,16 @@ management.
 
 ## Highlights
 
-- **Boot-pre-warmed MCP App (`aux_pane` + `global`)**:
+- **Boot-pre-warmed right-pane MCP App (`aux_pane` only)**:
   - Launches automatically at Antigravity startup directly via `"command": "node"`
     (using Antigravity's bundled Node.js runtime fallback with zero shell wrapper
     overhead) with `open_file_explorer` eagerly registered (`"eager": true`).
   - Immediately warms workspace roots, Git status, and pre-baked Frame-1 SSR HTML
-    in RAM upon MCP `initialize` (active theme + active locale only, lazy-loaded
-    settings/preview CSS, forever stale-while-revalidate cache), keeping the
-    right-hand panel mounted across tab switches via Antigravity's LRU frame cache.
+    in RAM upon MCP `initialize` (active theme + active locale only, zero
+    duplicate listing on manual open, silent background pre-warming of editor
+    CSS & syntax keyword tables after Frame 1 paints, forever stale-while-revalidate
+    cache). Right-click the FileTree tab → **Pin Tab** once to keep it mounted
+    for instant `0 ms` toggles via `Cmd/Ctrl+Shift+B`.
 - **Live Git synchronization, branch switching &amp; graceful non-Git workspace UI**:
   - `.git` metadata fingerprinting (`HEAD`, active ref, `index`, `refs`, `.gitignore`) paired with zero-flicker foreground sync keeps branches, changed counts, tree badges (`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`), `Changes`, and open `Diff` views automatically in sync with external terminal or agent Git commands.
   - Click the top-bar branch pill or bottom-left status-bar branch button to
@@ -170,7 +173,10 @@ agy plugin install ./FileTree
 1. Enable **FileTree** under **Customizations > Installed** (takes effect live,
    no restart required).
 2. Open **FileTree** in the right-hand auxiliary pane from the **+** tab menu
-   or **Overview > Plugins** (or open the full-page view from the left sidebar).
+   or **Overview > Plugins**.
+   - **Tip (0 ms toggle):** Right-click the **FileTree** tab and choose **Pin Tab**
+     once, then hide/show the right side pane with `Cmd+Shift+B` (macOS) or
+     `Ctrl+Shift+B` (Linux / Windows) instead of closing the tab.
 3. Click any folder to expand lazily, click any text file to view and edit
    immediately, or click any parent folder segment in the file breadcrumb to
    jump directly to that directory in the tree.

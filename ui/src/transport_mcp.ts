@@ -49,7 +49,7 @@ function applyTheme(theme: string | undefined): void {
 }
 
 export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTransport {
-  const app = injectedApp ?? new McpAppBridge({ name: 'FileTree', version: '1.2.3' });
+  const app = injectedApp ?? new McpAppBridge({ name: 'FileTree', version: '1.2.4' });
   let canUpdateContext = false;
   let canSendMessage = false;
   let receivedBootstrap = false;
@@ -230,11 +230,27 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
       // Consume server-inlined warm bootstrap payload immediately on Frame 1 (0 ms wait).
       const preboot = (window as unknown as { __FILETREE_BOOT__?: Record<string, unknown> | null }).__FILETREE_BOOT__;
       const prebootWasStale = Boolean(preboot && preboot._stale);
+      let staleRefreshSent = false;
       if (preboot && (preboot.kind === 'bootstrap' || preboot.kind === 'root_state')) {
         receivedBootstrap = true;
         (window as unknown as { __FILETREE_BOOT__?: null }).__FILETREE_BOOT__ = null;
         handlers.onBootstrap(preboot);
       }
+
+      const triggerFallbackBootstrap = async () => {
+        if (receivedBootstrap) return;
+        try {
+          const payload = await callTool<Record<string, unknown>>('bootstrap', {});
+          if (!receivedBootstrap) {
+            receivedBootstrap = true;
+            handlers.onBootstrap(payload);
+          }
+        } catch (err) {
+          if (!receivedBootstrap) {
+            handlers.onError(err instanceof Error ? err.message : String(err));
+          }
+        }
+      };
 
       app.ontoolinput = () => {
         receivedToolInput = true;
@@ -245,6 +261,15 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
         const sc = (result.structuredContent ?? {}) as Record<string, unknown>;
         if (sc.kind === 'error') {
           handlers.onError(String(sc.message || 'Error'));
+          return;
+        }
+        if (sc.kind === 'bootstrap_ack') {
+          if (!receivedBootstrap) {
+            void triggerFallbackBootstrap();
+          } else if (sc.stale && !staleRefreshSent) {
+            staleRefreshSent = true;
+            handlers.onStaleRefresh?.();
+          }
           return;
         }
         if (sc.kind === 'bootstrap' || sc.kind === 'root_state') {
@@ -276,26 +301,12 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
 
       // If Frame 1 rendered from a stale warm snapshot (e.g. after hours idle), silently
       // refresh the root listing & Git status now without interrupting user interaction.
-      if (prebootWasStale) {
+      if (prebootWasStale && !staleRefreshSent) {
+        staleRefreshSent = true;
         handlers.onStaleRefresh?.();
       }
 
       // Only self-bootstrap via RPC if neither SSR preboot nor ontoolresult populated the tree.
-      const triggerFallbackBootstrap = async () => {
-        if (receivedBootstrap) return;
-        try {
-          const payload = await callTool<Record<string, unknown>>('bootstrap', {});
-          if (!receivedBootstrap) {
-            receivedBootstrap = true;
-            handlers.onBootstrap(payload);
-          }
-        } catch (err) {
-          if (!receivedBootstrap) {
-            handlers.onError(err instanceof Error ? err.message : String(err));
-          }
-        }
-      };
-
       if (!receivedBootstrap) {
         setTimeout(() => {
           if (receivedBootstrap) return;

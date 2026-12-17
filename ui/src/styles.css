@@ -1908,6 +1908,7 @@ button, input, select, textarea {
   flex-direction: column;
 }
 
+/* @EDITOR_CSS_START */
 .code-view {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -2052,6 +2053,7 @@ button, input, select, textarea {
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
+/* @EDITOR_CSS_END */
 
 /* @PREVIEW_CSS_START */
 /* Markdown Preview */
@@ -2205,6 +2207,7 @@ button, input, select, textarea {
 }
 /* @PREVIEW_CSS_END */
 
+/* @IMAGE_CSS_START */
 /* Image Preview */
 .image-preview-wrap {
   flex: 1 1 auto;
@@ -2273,6 +2276,7 @@ button, input, select, textarea {
   color: var(--txt-2);
   font-family: var(--mono);
 }
+/* @IMAGE_CSS_END */
 
 /* Empty & Center States */
 .empty-state {

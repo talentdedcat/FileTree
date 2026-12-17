@@ -19,6 +19,8 @@ export interface UiAssetsBundle {
   folderThemes: Record<string, string>;
   allThemesCss: string;
   previewCss?: string;
+  editorCss?: string;
+  highlightKeywords?: Record<string, string>;
   folderStyles: Record<string, [string, string]>;
   i18n: Record<'zh' | 'en', unknown>;
 }

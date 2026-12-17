@@ -94,16 +94,16 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(mcpCfg.mcpServers?.explorer?.tools?.open_file_explorer?.eager, true, 'open_file_explorer must be eager-loaded on Antigravity launch');
   assert.equal(fs.existsSync(path.join(PLUGIN_ROOT, 'sidecars')), false, 'superseded sidecars directory must not exist');
 
-  // 1. Verify tools & _meta entrypoints (aux_pane + global MCP App) + UI resource
+  // 1. Verify tools & _meta entrypoints (right-hand aux_pane only, no left-sidebar global) + UI resource
   const { tools } = await client.listTools();
   const openTool = tools.find((x) => x.name === 'open_file_explorer');
   assert.ok(openTool, 'open_file_explorer tool must be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://filetree/app.html');
   const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints;
-  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 2);
+  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 1);
   assert.deepEqual(
     entrypoints.map((e) => e.type),
-    ['aux_pane', 'global'],
+    ['aux_pane'],
   );
 
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
@@ -135,9 +135,10 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(diskHtml.includes('/*__FILETREE_THEME_CSS__*/'), 'disk app.html must keep clean active-theme CSS slot');
   assert.equal(diskHtml.includes('.md-preview{'), false, 'lazy preview CSS must be omitted from initial app.html');
   assert.equal(diskHtml.includes('.theme-grid{'), false, 'lazy settings popover CSS must be omitted from initial app.html');
+  assert.equal(diskHtml.includes('.editor-shell{'), false, 'lazy editor CSS must be omitted from initial app.html');
   assert.ok(
-    Buffer.byteLength(diskHtml, 'utf8') < 195 * 1024,
-    `UI HTML shell on disk should stay slim (<195 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+    Buffer.byteLength(diskHtml, 'utf8') < 185 * 1024,
+    `UI HTML shell on disk should stay slim (<185 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
   );
 
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
@@ -153,6 +154,13 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(Buffer.byteLength(html, 'utf8') < 215 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay slim (<215 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
+  // Manual no-arg side-pane open returns slim bootstrap_ack (avoids duplicating SSR listing over SSH)
+  const manualOpenRes = await client.callTool({ name: 'open_file_explorer', arguments: {} });
+  assert.equal(manualOpenRes.structuredContent.kind, 'bootstrap_ack');
+  assert.equal(manualOpenRes.structuredContent.listing, undefined);
+  assert.ok(manualOpenRes.content[0]?.text?.startsWith('Opened FileTree at '));
+
+  // Explicit root/file agent call still returns full bootstrap payload to update the pane in place
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
   const boot = bootRes.structuredContent;
   assert.equal(boot.kind, 'bootstrap');
@@ -246,6 +254,11 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     'lazy settings bundle must carry settings popover CSS',
   );
   assert.ok(settingsAssets.structuredContent.folderStyles.catppuccin?.length === 2);
+
+  const editorAssets = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'editor' } });
+  assert.equal(editorAssets.structuredContent.kind, 'ui_assets_editor');
+  assert.ok(editorAssets.structuredContent.editorCss.includes('.editor-shell{'), 'lazy editor bundle must carry editor CSS');
+  assert.ok(editorAssets.structuredContent.highlightKeywords?.py?.includes('def'), 'lazy editor bundle must carry keyword dictionaries');
 
   const enAsset = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'lang', lang: 'en' } });
   assert.equal(enAsset.structuredContent.lang, 'en');
@@ -511,6 +524,12 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     format: 'esm',
     write: false,
   });
+  const hlKwBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'highlight_keywords.ts')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+  });
   const previewBundle = await build({
     entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'preview.ts')],
     bundle: true,
@@ -542,6 +561,8 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
     write: false,
   });
   const hl = await import('data:text/javascript;base64,' + Buffer.from(hlBundle.outputFiles[0].text).toString('base64'));
+  const hlKw = await import('data:text/javascript;base64,' + Buffer.from(hlKwBundle.outputFiles[0].text).toString('base64'));
+  hl.installHighlightKeywords(hlKw.HIGHLIGHT_KEYWORD_GROUPS);
   const prev = await import('data:text/javascript;base64,' + Buffer.from(previewBundle.outputFiles[0].text).toString('base64'));
   const ic = await import('data:text/javascript;base64,' + Buffer.from(icBundle.outputFiles[0].text).toString('base64'));
   const fsStyles = await import('data:text/javascript;base64,' + Buffer.from(fsStylesBundle.outputFiles[0].text).toString('base64'));
@@ -927,7 +948,47 @@ test('MCP App updateModelContext citations (sequential pills, dedupe, turn reset
     assert.deepEqual(contextCalls.at(-1), []);
     assert.equal(transport.getAttachedCount(), 0);
 
-    // 8. Global sidebar view without updateModelContext returns 'unsupported'
+    // 8. bootstrap_ack after SSR pre-hydration skips redundant second onBootstrap render
+    let ackBootCount = 0;
+    let ackStaleCount = 0;
+    const ackBridge = {
+      ontoolresult: null,
+      async connect() {},
+      getHostContext() {
+        return { theme: 'dark' };
+      },
+      getHostCapabilities() {
+        return { updateModelContext: {} };
+      },
+      async updateModelContext() {
+        return {};
+      },
+      async callServerTool() {
+        return { structuredContent: { kind: 'bootstrap' } };
+      },
+      async request() {
+        return {};
+      },
+    };
+    globalThis.window.__FILETREE_BOOT__ = { kind: 'bootstrap', root: '/repo', _stale: false };
+    const ackTransport = mod.createMcpTransport(ackBridge);
+    await ackTransport.connect({
+      onLoading: noop,
+      onBootstrap: () => ackBootCount++,
+      onWorkspaceChange: noop,
+      onError: noop,
+      onCapabilitiesChange: noop,
+      onAttachedChange: noop,
+      onStaleRefresh: () => ackStaleCount++,
+    });
+    assert.equal(ackBootCount, 1);
+    ackBridge.ontoolresult?.({ structuredContent: { kind: 'bootstrap_ack', root: '/repo', stale: false } });
+    assert.equal(ackBootCount, 1, 'bootstrap_ack must not trigger duplicate onBootstrap render');
+    assert.equal(ackStaleCount, 0);
+    ackBridge.ontoolresult?.({ structuredContent: { kind: 'bootstrap_ack', root: '/repo', stale: true } });
+    assert.equal(ackStaleCount, 1, 'stale bootstrap_ack must trigger one silent background refresh');
+
+    // 9. Surface without updateModelContext returns 'unsupported'
     const globalTransport = mod.createMcpTransport({
       async connect() {},
       getHostContext() {

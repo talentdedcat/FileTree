@@ -8,9 +8,13 @@ import {
   detectLangSpec,
   escapeHtml,
   highlightLines,
+  installHighlightKeywords,
   scanCodeLine,
   type ScanState,
 } from '../../ui/src/highlight.js';
+import { HIGHLIGHT_KEYWORD_GROUPS } from '../../ui/src/highlight_keywords.js';
+
+installHighlightKeywords(HIGHLIGHT_KEYWORD_GROUPS);
 
 export function renderDiffHtml(diff: string): string {
   const spec = detectLangSpec('.diff');
