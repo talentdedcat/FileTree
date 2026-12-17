@@ -49,7 +49,7 @@ function applyTheme(theme: string | undefined): void {
 }
 
 export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTransport {
-  const app = injectedApp ?? new McpAppBridge({ name: 'FileTree', version: '1.2.5' });
+  const app = injectedApp ?? new McpAppBridge({ name: 'FileTree', version: '1.2.6' });
   let canUpdateContext = false;
   let canSendMessage = false;
   let receivedBootstrap = false;
@@ -68,20 +68,20 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
     ]);
   }
 
-  // Ordered map keyed by `${absPath}${rangeTag}` for the active turn's sequential citations.
-  // Automatically starts a fresh batch after the user spends time away in the chat composer
-  // so old turns' files never reappear permanently.
+  // Ordered map keyed by `${absPath}${rangeTag}` for the active uninterrupted
+  // batch of citations inside FileTree. Whenever focus leaves FileTree (>=120 ms,
+  // e.g. user clicked into the chat composer to dismiss a pill with × or send a
+  // message), the next citation starts a clean batch so dismissed/prior selection
+  // pills never resurrect.
   const attachedItems = new Map<string, { absPath: string; sig: string; label: string; body: string }>();
   let attachedChangeCb: (() => void) | null = null;
   let lastBlurAt = 0;
   let staleBatch = false;
-  let blurredSinceLastCite = false;
-  const TURN_RESET_BLUR_MS = 3500;
+  const TURN_RESET_BLUR_MS = 120;
 
   window.addEventListener('blur', () => {
     if (attachedItems.size > 0) {
       lastBlurAt = Date.now();
-      blurredSinceLastCite = true;
     }
   });
   window.addEventListener('focus', () => {
@@ -138,7 +138,6 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
       if (attachedItems.size === 0) return;
       attachedItems.clear();
       staleBatch = false;
-      blurredSinceLastCite = false;
       if (canUpdateContext) {
         await syncModelContext();
       }
@@ -172,12 +171,11 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
         lastBlurAt = 0;
       }
 
-      // Start a clean batch if the user returned after spending time in the chat composer
-      // (without clearing the composer unsolicited until they actively cite something new).
+      // Start a clean batch if focus left FileTree for the chat composer
+      // (without clearing the composer unsolicited until the user actively cites again).
       if (staleBatch) {
         attachedItems.clear();
         staleBatch = false;
-        blurredSinceLastCite = false;
       }
 
       const hasSel = Boolean(payload.selection && payload.selection.trim());
@@ -195,26 +193,15 @@ export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTranspor
       if (existing) {
         if (existing.sig !== sig) {
           attachedItems.set(key, { absPath: payload.absPath, sig, label, body });
-          blurredSinceLastCite = false;
           await syncModelContext();
           attachedChangeCb?.();
           return 'updated';
         }
-        // If the user briefly left FileTree (e.g., dismissed this pill or quickly sent a message)
-        // and explicitly clicks cite on the same target again, re-sync idempotently so it reappears
-        // when missing without duplicating if still present.
-        if (blurredSinceLastCite) {
-          blurredSinceLastCite = false;
-          await syncModelContext();
-          attachedChangeCb?.();
-          return 'attached';
-        }
-        // Already present in the active batch: skip duplicate addition without removing it.
+        // Already present in the active uninterrupted batch: skip duplicate addition.
         return 'already_present';
       }
 
       attachedItems.set(key, { absPath: payload.absPath, sig, label, body });
-      blurredSinceLastCite = false;
       await syncModelContext();
       attachedChangeCb?.();
       return 'attached';

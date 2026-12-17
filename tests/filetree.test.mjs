@@ -904,40 +904,44 @@ test('MCP App updateModelContext citations (sequential pills, dedupe, turn reset
       'updated',
     );
 
-    // 5. Brief blur & return (<3.5s) re-syncs idempotently if user clicks same file again
-    globalThis.window.dispatch('blur');
-    globalThis.window.dispatch('focus');
-    assert.equal(
-      await transport.citeToChat({
-        absPath: '/repo/src/a.ts',
-        relPath: 'src/a.ts',
-        name: 'a.ts',
-        fileKind: 'text',
-        size: 100,
-      }),
-      'attached',
-    );
-
-    // 6. Spending >=3.5s in chat composer starts a clean next-turn batch even if click fires before focus
+    // 5. Instant focus glitch (<120ms) preserves the active batch
     const origNow = Date.now;
     let fakeNow = origNow();
     Date.now = () => fakeNow;
     try {
       globalThis.window.dispatch('blur');
-      fakeNow += 4000;
+      fakeNow += 40;
+      globalThis.window.dispatch('focus');
       assert.equal(
         await transport.citeToChat({
-          absPath: '/repo/src/c.rs',
-          relPath: 'src/c.rs',
-          name: 'c.rs',
+          absPath: '/repo/src/a.ts',
+          relPath: 'src/a.ts',
+          name: 'a.ts',
           fileKind: 'text',
-          size: 40,
+          size: 100,
+        }),
+        'already_present',
+      );
+
+      // 6. Leaving FileTree for the chat composer (>=120ms, e.g. dismissing a selection pill
+      //    with × or sending a quick message) resets the batch cleanly even if click fires before focus,
+      //    so previously cited selections NEVER resurrect when citing a whole file later.
+      globalThis.window.dispatch('blur');
+      fakeNow += 250;
+      assert.equal(
+        await transport.citeToChat({
+          absPath: '/repo/src/a.ts',
+          relPath: 'src/a.ts',
+          name: 'a.ts',
+          fileKind: 'text',
+          size: 100,
         }),
         'attached',
       );
       assert.deepEqual(
         contextCalls.at(-1).map((b) => b._meta['com.google.antigravity/ui'].label),
-        ['src/c.rs'],
+        ['src/a.ts'],
+        'prior selection src/a.ts:10-12 must not resurrect after returning from composer',
       );
     } finally {
       Date.now = origNow;

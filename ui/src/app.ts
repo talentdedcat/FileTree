@@ -1825,13 +1825,7 @@ function attachEntryToChat(entry: TreeEntry): void {
 }
 
 function copyFileAtRef(file: FileReadResult): void {
-  const sel = state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
-  const text = buildCopyRefText({
-    relPath: file.relPath,
-    selection: sel?.text,
-    lineRange: sel?.lineRange,
-  });
-  void copyText(text);
+  void copyText(`@${file.relPath}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -3283,7 +3277,7 @@ function renderOverlay(): void {
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.5')}</span>
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.6')}</span>
                 ${
                   state.checkingUpdate
                     ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`
@@ -3960,15 +3954,9 @@ function mountShell(): void {
     true,
   );
 
-  // Preserve text selection inside the editor when clicking context attach or copy @path.
   let pointerDownInCode = false;
   elViewerPane.addEventListener('mousedown', (ev) => {
     const target = ev.target as HTMLElement;
-    if (target.closest('[data-vact="attach-chat"], [data-vact="copy-ref"]')) {
-      ev.preventDefault();
-      pointerDownInCode = false;
-      return;
-    }
     const taTarget = target.closest<HTMLTextAreaElement>('#editor-textarea');
     pointerDownInCode = Boolean(
       (taTarget && ev.clientX < taTarget.getBoundingClientRect().left + taTarget.clientWidth) ||
@@ -4150,10 +4138,12 @@ function mountShell(): void {
         void loadCurrentDiff();
       }
     } else if (act === 'copy-ref') {
+      hideSelectionFloat();
       copyFileAtRef(file);
     } else if (act === 'attach-chat') {
       // Top-right Cite button always cites the entire file; selected code ranges
-      // are cited via the floating chip at the top-right of the selection.
+      // are cited exclusively via the floating chip at the top-right of the selection.
+      hideSelectionFloat();
       void attachFileToChat(file, null);
     } else if (act === 'open-native') {
       void openInNativeTab(file.absPath);
