@@ -233,17 +233,12 @@ export interface Messages {
   tipBranchItemLocal: (name: string, current: boolean, sha: string, track?: string, subject?: string) => string;
   tipBranchItemRemote: (name: string, sha: string, subject?: string) => string;
   tipBranchCreate: (name: string) => string;
-  updateBannerTitle: (ver: string) => string;
-  updateBannerCurrent: (ver: string) => string;
-  updateDetailsBtn: string;
-  updateCopyCmdBtn: string;
-  updateCopyFullBtn: string;
-  updateOpenReleaseBtn: string;
-  updateDismissBtn: string;
-  updateLaterBtn: string;
-  updateModalTitle: string;
-  updateModalCmdLabel: string;
-  updateModalNoNotes: string;
+  upgradeBtn: string;
+  upgradingBtn: string;
+  upgradingInstallBtn: string;
+  upgradingSwitchBtn: string;
+  upgradeSwitchReadyBtn: (ver: string) => string;
+  upgradeNowToBtn: (ver: string) => string;
   updateSectionTitle: string;
   updateAutoCheckLabel: string;
   updateCheckNowBtn: string;
@@ -252,14 +247,17 @@ export interface Messages {
   updateStatusAvail: (ver: string) => string;
   updateStatusError: string;
   updateStatusDisabled: string;
-  toastUpdateCopied: string;
   toastUpdateUpToDate: (ver: string) => string;
   toastUpdateFound: (ver: string) => string;
   toastUpdateError: (err: string) => string;
-  tipUpdateDetails: string;
-  tipUpdateCopy: string;
-  tipUpdateDismiss: string;
-  tipSettingsWithUpdate: (ver: string) => string;
+  toastUpgradeStarted: (ver: string) => string;
+  toastUpgradeSwitched: (ver: string) => string;
+  toastUpgradeReadyUnsaved: (ver: string) => string;
+  toastUpgradeReadyMcp: (ver: string) => string;
+  toastUpgradeFailed: (err: string) => string;
+  tipUpgradePill: (cur: string, next: string) => string;
+  tipUpgradingPill: (ver: string) => string;
+  tipSwitchReadyPill: (ver: string) => string;
 }
 
 function fmt(tpl: string | undefined, ...args: Array<string | number>): string {
@@ -353,13 +351,20 @@ export function buildMessages(raw: RawLocale): Messages {
       return parts.join('\n');
     },
     tipBranchCreate: (name: string) => fmt(s.tipBranchCreate, name),
-    updateBannerTitle: (ver: string) => fmt(s.updateBannerTitle, ver),
-    updateBannerCurrent: (ver: string) => fmt(s.updateBannerCurrent, ver),
+    upgradeSwitchReadyBtn: (ver: string) => fmt(s.upgradeSwitchReadyBtn, ver),
+    upgradeNowToBtn: (ver: string) => fmt(s.upgradeNowToBtn, ver),
     updateStatusAvail: (ver: string) => fmt(s.updateStatusAvail, ver),
     toastUpdateUpToDate: (ver: string) => fmt(s.toastUpdateUpToDate, ver),
     toastUpdateFound: (ver: string) => fmt(s.toastUpdateFound, ver),
     toastUpdateError: (err: string) => fmt(s.toastUpdateError, err),
-    tipSettingsWithUpdate: (ver: string) => fmt(s.tipSettingsWithUpdate, ver),
+    toastUpgradeStarted: (ver: string) => fmt(s.toastUpgradeStarted, ver),
+    toastUpgradeSwitched: (ver: string) => fmt(s.toastUpgradeSwitched, ver),
+    toastUpgradeReadyUnsaved: (ver: string) => fmt(s.toastUpgradeReadyUnsaved, ver),
+    toastUpgradeReadyMcp: (ver: string) => fmt(s.toastUpgradeReadyMcp, ver),
+    toastUpgradeFailed: (err: string) => fmt(s.toastUpgradeFailed, err),
+    tipUpgradePill: (cur: string, next: string) => fmt(s.tipUpgradePill, cur, next),
+    tipUpgradingPill: (ver: string) => fmt(s.tipUpgradingPill, ver),
+    tipSwitchReadyPill: (ver: string) => fmt(s.tipSwitchReadyPill, ver),
   });
 
   return out as unknown as Messages;

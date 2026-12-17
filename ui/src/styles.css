@@ -2976,72 +2976,67 @@ kbd {
   scrollbar-color: var(--bd-1) transparent;
 }
 
-/* Automatic GitHub Release update notification banner, badge dot, and modal */
-.icon-btn.has-update {
-  position: relative;
+/* Top-left one-click auto-upgrade pill (shown only when a newer GitHub release exists) */
+.upgrade-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 46%, var(--bd-1));
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-1));
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
-.settings-update-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
+.upgrade-pill:hover:not(:disabled) {
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--accent-fg);
+}
+.upgrade-pill:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.upgrade-pill .ic {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.upgrade-pill.is-busy {
+  cursor: wait;
+  opacity: 0.92;
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--bd-1));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-1));
+}
+.upgrade-pill.is-ready {
+  border-color: color-mix(in srgb, var(--success) 52%, var(--bd-1));
+  background: color-mix(in srgb, var(--success) 16%, var(--bg-1));
+  color: var(--success);
+}
+.upgrade-pill.is-ready:hover:not(:disabled) {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+.upgrade-spinner {
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-2);
-  pointer-events: none;
+  border: 1.7px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  animation: ft-spin 0.72s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes ft-spin {
+  to { transform: rotate(360deg); }
 }
 
-#update-banner:empty {
-  display: none;
-}
-.update-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px;
-  background: color-mix(in srgb, var(--accent) 11%, var(--bg-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--bd-2));
-  font-size: 11.5px;
-  color: var(--txt-1);
-  flex-shrink: 0;
-  flex-wrap: wrap;
-}
-.update-banner-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.update-banner-left .ic {
-  width: 14px;
-  height: 14px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-.update-banner-title {
-  font-weight: 600;
-  color: var(--txt-1);
-  white-space: nowrap;
-}
-.update-banner-ver {
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-family: var(--mono);
-  background: var(--bg-1);
-  border: 1px solid var(--bd-2);
-  color: var(--txt-3);
-  white-space: nowrap;
-}
-.update-banner-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
 .upd-btn {
   display: inline-flex;
   align-items: center;
@@ -3073,26 +3068,6 @@ kbd {
 }
 .upd-btn.primary:hover:not(:disabled) {
   filter: brightness(1.08);
-}
-.upd-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  border: none;
-  background: transparent;
-  color: var(--txt-3);
-  cursor: pointer;
-}
-.upd-close:hover {
-  background: var(--bg-3);
-  color: var(--txt-1);
-}
-.upd-close .ic {
-  width: 12px;
-  height: 12px;
 }
 
 .update-settings-row {
@@ -3144,73 +3119,4 @@ kbd {
 .update-status-pill.err {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 35%, var(--bd-2));
-}
-
-.modal-card.update-modal {
-  width: min(460px, 92vw);
-}
-.update-ver-flow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  font-family: var(--mono);
-  font-size: 11.5px;
-}
-.update-ver-chip {
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--bd-2);
-  background: var(--bg-2);
-  color: var(--txt-2);
-}
-.update-ver-chip.next {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--bd-2));
-  background: color-mix(in srgb, var(--accent) 14%, var(--bg-1));
-  color: var(--accent);
-  font-weight: 600;
-}
-.update-date {
-  font-family: var(--sans);
-  font-size: 11px;
-  color: var(--txt-3);
-  margin-left: 4px;
-}
-.update-notes-box {
-  max-height: 150px;
-  overflow-y: auto;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--bd-2);
-  background: var(--bg-2);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--txt-2);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.update-cmd-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--bd-2);
-  background: var(--bg-2);
-}
-.update-cmd-code {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--txt-1);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.btn-link {
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }

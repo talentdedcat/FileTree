@@ -59,6 +59,8 @@ export const SIDECAR_READ_ACTIONS = new Set([
   'explain_ignore',
   'ui_assets',
   'check_update',
+  'upgrade_status',
+  'version',
 ]);
 
 const WARM_FRESH_TTL_MS = 5000;
@@ -94,6 +96,8 @@ export interface SidecarCore {
   handlers: Record<string, SidecarActionHandler>;
   renderIndexHtml(templateHtml: string): Promise<string>;
   warmBootstrapNow(): Promise<void>;
+  invalidateAssetsCache(): void;
+  waitForUpgrade(): Promise<Record<string, unknown>>;
 }
 
 /**
@@ -101,7 +105,11 @@ export interface SidecarCore {
  */
 export function createSidecarCore(
   dataDir: string,
-  opts?: { assetsPath?: string; updateChecker?: UpdateCheckerOptions },
+  opts?: {
+    assetsPath?: string;
+    updateChecker?: UpdateCheckerOptions;
+    onRestartRequested?: () => void;
+  },
 ): SidecarCore {
   const prefsStore = new PrefsStore(dataDir);
   const updateChecker = new UpdateChecker(dataDir, prefsStore, opts?.updateChecker);
@@ -522,6 +530,37 @@ export function createSidecarCore(
       const result = await updateChecker.check(asBool(data.force) ?? false);
       return { kind: 'update_check', ...result };
     },
+
+    perform_upgrade: async () => {
+      const status = updateChecker.startUpgrade();
+      return { kind: 'upgrade_status', ...status };
+    },
+
+    upgrade_status: async () => {
+      const status = updateChecker.getUpgradeStatus();
+      return { kind: 'upgrade_status', ...status };
+    },
+
+    version: async () => ({
+      kind: 'version',
+      version: updateChecker.getCurrentVersion(),
+      pid: process.pid,
+    }),
+
+    restart_sidecar: async () => {
+      const status = updateChecker.getUpgradeStatus();
+      if (status.phase !== 'ready') {
+        throw new Error('No upgraded version is ready to activate.');
+      }
+      opts?.onRestartRequested?.();
+      return {
+        kind: 'restarting',
+        ok: true,
+        version: updateChecker.getCurrentVersion(),
+        pid: process.pid,
+        restartScheduled: Boolean(opts?.onRestartRequested),
+      };
+    },
   };
 
   return {
@@ -529,6 +568,14 @@ export function createSidecarCore(
     renderIndexHtml,
     async warmBootstrapNow(): Promise<void> {
       await buildBootstrapPayload(undefined, false);
+    },
+    invalidateAssetsCache(): void {
+      cachedUiAssets = null;
+      markWarmStale(true);
+    },
+    async waitForUpgrade(): Promise<Record<string, unknown>> {
+      const status = await updateChecker.waitForUpgrade();
+      return { kind: 'upgrade_status', ...status };
     },
   };
 }

@@ -780,7 +780,7 @@ test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', asy
   console.log(`Sidecar SSR HTML: ${(ssrBytes / 1024).toFixed(1)} KiB rendered in ${ssrMs.toFixed(2)} ms (warm bootstrap: ${warmBootMs.toFixed(2)} ms)`);
 });
 
-test('Automatic GitHub Release update checker (semver, 6h cache, dismiss, disable, offline)', async (t) => {
+test('Automatic GitHub Release update checker and transactional self-upgrader', async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-upd-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
 
@@ -851,23 +851,18 @@ test('Automatic GitHub Release update checker (semver, 6h cache, dismiss, disabl
   assert.equal(first.status, 'update_available');
   assert.equal(first.currentVersion, '1.2.0');
   assert.equal(first.latestVersion, '1.3.0');
-  assert.equal(first.dismissed, false);
+  assert.equal(first.tagName, 'v1.3.0');
   assert.equal(fetchCalls, 1);
 
   const cached = await core.handlers.check_update({});
   assert.equal(cached.status, 'update_available');
   assert.equal(fetchCalls, 1, 'second check within TTL must use cache with 0 network calls');
 
-  // 2. Dismissing v1.3.0 marks it dismissed, while a newer v1.4.0 re-notifies
-  await core.handlers.save_prefs({ dismissedUpdateVersion: '1.3.0' });
-  const afterDismiss = await core.handlers.check_update({});
-  assert.equal(afterDismiss.status, 'update_available');
-  assert.equal(afterDismiss.dismissed, true);
-
+  // 2. Force check bypasses cache and picks up newer tag
   mockRelease = { ...mockRelease, tag_name: 'v1.4.0', name: 'FileTree v1.4.0' };
   const forcedNew = await core.handlers.check_update({ force: 'true' });
   assert.equal(forcedNew.latestVersion, '1.4.0');
-  assert.equal(forcedNew.dismissed, false, 'dismissing v1.3.0 must NOT silence v1.4.0');
+  assert.equal(forcedNew.tagName, 'v1.4.0');
   assert.equal(fetchCalls, 2);
 
   // 3. Disabling autoCheckUpdates skips background fetches cleanly
@@ -888,6 +883,166 @@ test('Automatic GitHub Release update checker (semver, 6h cache, dismiss, disabl
   const offlineRes = await offlineChecker.check(true);
   assert.equal(offlineRes.status, 'error');
   assert.match(offlineRes.error, /network unreachable/);
+
+  // 5. Full transactional self-upgrade: stages v1.3.0 tarball while v1.2.0 stays intact,
+  //    swaps atomically, removes old version completely, and fires restart hook on demand.
+  const writePluginFixture = (dir, version, extraFiles = {}) => {
+    const files = {
+      'plugin.json': JSON.stringify({ name: 'filetree', version, repository: 'https://github.com/talentdedcat/FileTree' }),
+      'mcp_config.json': '{"mcpServers":{}}',
+      'bin/filetree-server': '#!/usr/bin/env node\nconsole.log("ok");\n',
+      'skills/filetree/SKILL.md': '# FileTree\n',
+      'server/dist/server.mjs': `export const ver = "${version}";\n`,
+      'ui/dist/app.html': `<html><body>${version}</body></html>`,
+      'ui/dist/ui_assets.json': '{}',
+      'sidecars/explorer/main.mjs': `export const ver = "${version}";\n`,
+      'sidecars/explorer/sidecar.json': '{"restart_policy":"always"}',
+      'sidecars/explorer/index.html': `<html><!-- ${version} --></html>`,
+      'sidecars/explorer/app.js': `console.log("${version}");`,
+      'sidecars/explorer/styles.css': `/* ${version} */`,
+      ...extraFiles,
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+    }
+  };
+
+  const installedPluginDir = path.join(base, 'installed_filetree');
+  writePluginFixture(installedPluginDir, '1.2.0', {
+    'legacy_old_file.txt': 'must be removed after upgrade',
+  });
+
+  const releaseSrcParent = path.join(base, 'rel_src');
+  const releaseFolder = path.join(releaseSrcParent, 'talentdedcat-FileTree-abc1234');
+  writePluginFixture(releaseFolder, '1.3.0', {
+    'new_v130_marker.txt': 'brand new release file',
+  });
+  const tarballPath = path.join(base, 'v1.3.0.tar.gz');
+  execFileSync('tar', ['-czf', tarballPath, '-C', releaseSrcParent, 'talentdedcat-FileTree-abc1234']);
+  const tarballBytes = fs.readFileSync(tarballPath);
+
+  const upgDataDir = path.join(base, 'upg_data');
+  let installedHookEvent = null;
+  let restartHookCalls = 0;
+  let releaseDownloadGate;
+  const downloadStarted = new Promise((r) => (releaseDownloadGate = r));
+  let releaseDownloadNow;
+  const allowDownloadFinish = new Promise((r) => (releaseDownloadNow = r));
+
+  const upgCore = coreMod.createSidecarCore(upgDataDir, {
+    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
+    onRestartRequested: () => {
+      restartHookCalls++;
+    },
+    updateChecker: {
+      pluginRoot: installedPluginDir,
+      repoSlug: 'talentdedcat/FileTree',
+      onUpgradeInstalled: (ev) => {
+        installedHookEvent = ev;
+      },
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.endsWith('/releases/latest')) {
+          return new Response(
+            JSON.stringify({
+              tag_name: 'v1.3.0',
+              name: 'FileTree 1.3.0',
+              html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
+              tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
+              body: 'Auto-upgrade test release',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (u.includes('/tarball/v1.3.0')) {
+          releaseDownloadGate();
+          await allowDownloadFinish;
+          return new Response(tarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    },
+  });
+
+  // Trigger background upgrade — must return immediately while v1.2.0 remains intact and usable
+  const started = await upgCore.handlers.perform_upgrade({});
+  assert.equal(started.phase, 'downloading');
+  await downloadStarted;
+  const midStatus = await upgCore.handlers.upgrade_status({});
+  assert.equal(midStatus.phase, 'downloading');
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(installedPluginDir, 'plugin.json'), 'utf8')).version,
+    '1.2.0',
+    'installed plugin must stay untouched at v1.2.0 while downloading',
+  );
+  assert.ok(fs.existsSync(path.join(installedPluginDir, 'legacy_old_file.txt')));
+
+  // Let download complete and wait for atomic swap + cleanup
+  releaseDownloadNow();
+  const finalStatus = await upgCore.waitForUpgrade();
+  assert.equal(finalStatus.phase, 'ready');
+  assert.equal(finalStatus.installedVersion, '1.3.0');
+  assert.equal(installedHookEvent?.fromVersion, '1.2.0');
+  assert.equal(installedHookEvent?.toVersion, '1.3.0');
+
+  // Verify new version is live, old version file is gone, and staging backup was completely removed
+  assert.equal(JSON.parse(fs.readFileSync(path.join(installedPluginDir, 'plugin.json'), 'utf8')).version, '1.3.0');
+  assert.ok(fs.existsSync(path.join(installedPluginDir, 'new_v130_marker.txt')));
+  assert.equal(
+    fs.existsSync(path.join(installedPluginDir, 'legacy_old_file.txt')),
+    false,
+    'old version files must be completely removed after upgrade',
+  );
+  assert.equal(
+    fs.existsSync(path.join(upgDataDir, 'upgrade_staging')),
+    false,
+    'staging & old-version backup directory must be removed after swap',
+  );
+  const verNow = await upgCore.handlers.version({});
+  assert.equal(verNow.version, '1.3.0');
+  const postCheck = await upgCore.handlers.check_update({});
+  assert.equal(postCheck.status, 'up_to_date');
+
+  // Restart endpoint triggers Sidecar restart hook
+  const restartRes = await upgCore.handlers.restart_sidecar({});
+  assert.equal(restartRes.ok, true);
+  assert.equal(restartRes.restartScheduled, true);
+  assert.equal(restartHookCalls, 1);
+
+  // 6. Failure safety: corrupt archive & .git dev checkout leave current installation 100% intact
+  const failPluginDir = path.join(base, 'fail_filetree');
+  writePluginFixture(failPluginDir, '1.2.0', { 'keep_me.txt': 'intact' });
+  const failStore = new prefsMod.PrefsStore(path.join(base, 'fail_data'));
+  const failChecker = new updMod.UpdateChecker(path.join(base, 'fail_data'), failStore, {
+    pluginRoot: failPluginDir,
+    repoSlug: 'talentdedcat/FileTree',
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.3.0',
+            tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(Buffer.from('not-a-valid-gzip'), { status: 200 });
+    },
+  });
+  failChecker.startUpgrade();
+  const failFinal = await failChecker.waitForUpgrade();
+  assert.equal(failFinal.phase, 'error');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(failPluginDir, 'plugin.json'), 'utf8')).version, '1.2.0');
+  assert.ok(fs.existsSync(path.join(failPluginDir, 'keep_me.txt')), 'current version must stay intact on failed upgrade');
+
+  // .git dev checkout refusal guard
+  fs.mkdirSync(path.join(failPluginDir, '.git'));
+  failChecker.startUpgrade();
+  const devGuard = await failChecker.waitForUpgrade();
+  assert.equal(devGuard.phase, 'error');
+  assert.match(devGuard.error, /Git development checkout/i);
 });
 
 test('VS Code preview tabs (single-click replace, double-click/edit promote, MRU close)', async () => {

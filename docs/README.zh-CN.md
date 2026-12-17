@@ -44,9 +44,9 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 <p align="center"><sub>设置面板：10 套全界面 VS Code 主题、8 种文件夹形态、6 套文件夹色盘与 Git Ignore 样式控制。</sub></p>
 
 <p align="center">
-  <img src="../assets/preview-update.png" alt="FileTree GitHub Release 自动更新横幅与详情弹窗实机截图" width="880">
+  <img src="../assets/preview-update.png" alt="FileTree 左上角一键 Upgrade 自动更新实机截图" width="880">
 </p>
-<p align="center"><sub>可选的 GitHub Release 自动检测更新横幅与详情弹窗（一键复制升级命令、支持忽略单个版本）。</sub></p>
+<p align="center"><sub>左上角一键 <code>Upgrade</code> 按钮：点击后后台自动下载并校验最新 GitHub Release，完成前当前版本正常可用，完成后原子切换最新版并自动清理旧版本。</sub></p>
 
 ## 核心亮点
 
@@ -116,7 +116,7 @@ agy plugin install ./FileTree
 
 ## 隐私与安全
 
-- 全部在本地运行（Sidecar 仅绑定 `127.0.0.1` 回环地址 + 本地 stdio MCP），无任何遥测或统计。可选的 GitHub Release 更新检测仅查询公开 `/releases/latest` 接口（6 小时本地缓存，不发送任何用户或本机信息），且可在设置面板随时关闭。
+- 全部在本地运行（Sidecar 仅绑定 `127.0.0.1` 回环地址 + 本地 stdio MCP），无任何遥测或统计。可选的 GitHub Release 更新检测仅查询公开 `/releases/latest` 接口（6 小时本地缓存，不发送任何用户或本机信息），且可在设置面板随时关闭；点击左上角 **Upgrade** 后会在隔离暂存目录后台下载并校验安装包（完成前当前版本正常可用），校验通过后原子切换最新版并立即清除旧版本。
 - 所有文件操作均校验工作区路径边界，拦截 NUL 字符与 `..` 路径穿越，禁止删除 `/` 或 `$HOME`，写入时保护符号链接不破坏原链接，采用原子写入与 `mtime` 磁盘冲突检测，并对二进制与大文件做安全截断保护。
 - 用户偏好以 `0600` 权限原子持久化在 Antigravity 分配的插件数据目录（`${PLUGIN_DATA}`）中。
 

@@ -50,12 +50,12 @@ management.
 <p align="center">
   <img src="assets/preview-settings.png" alt="FileTree Settings popover with 10 IDE themes, 8 VS Code folder icon styles, 6 palettes, and Git Ignore controls" width="880">
 </p>
-<p align="center"><sub>Settings popover: 10 full-surface IDE themes, 8 VS Code folder icon styles, 6 folder palettes, Git Ignore styling, and update banner preview.</sub></p>
+<p align="center"><sub>Settings popover: 10 full-surface IDE themes, 8 VS Code folder icon styles, 6 folder palettes, Git Ignore styling, and version check controls.</sub></p>
 
 <p align="center">
-  <img src="assets/preview-update.png" alt="FileTree automatic GitHub Release update notification banner and modal" width="880">
+  <img src="assets/preview-update.png" alt="FileTree top-left one-click Upgrade button for background auto-upgrade" width="880">
 </p>
-<p align="center"><sub>Optional automatic GitHub Release update banner &amp; details modal with one-click copyable upgrade command.</sub></p>
+<p align="center"><sub>Top-left one-click <code>Upgrade</code> button: downloads &amp; verifies the latest GitHub Release in the background while keeping the current version usable, then atomically switches to the new version and removes the old one.</sub></p>
 
 ## Highlights
 
@@ -194,7 +194,9 @@ agy plugin install ./FileTree
   MCP server) with zero telemetry or analytics. The optional GitHub Release
   update check only queries the public `/releases/latest` endpoint (cached for
   6 hours, sending no personal or machine data) and can be disabled anytime in
-  Settings.
+  Settings; clicking the top-left **Upgrade** button downloads &amp; verifies
+  the release archive in an isolated staging folder while keeping the current
+  version usable, swaps atomically, and removes the old version immediately.
 - All file operations enforce workspace root containment, reject NUL bytes and
   path traversal (`..`), refuse deletion of `/` or `$HOME`, preserve symlinks on
   write, use atomic writes with `mtime` conflict detection, and cap binary/large

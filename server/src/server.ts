@@ -112,7 +112,17 @@ function parseDataDir(argv: string[]): string {
 
 export function createFileTreeServer(dataDir: string): McpServer {
   const prefsStore = new PrefsStore(dataDir);
-  const updateChecker = new UpdateChecker(dataDir, prefsStore);
+  let cachedDefaultHtml: string | null = null;
+  let cachedDefaultHtmlMtimeMs = 0;
+  let cachedUiAssets: UiAssetsBundle | null = null;
+  const updateChecker = new UpdateChecker(dataDir, prefsStore, {
+    onUpgradeInstalled: () => {
+      cachedDefaultHtml = null;
+      cachedDefaultHtmlMtimeMs = 0;
+      cachedUiAssets = null;
+      markWarmStale(true);
+    },
+  });
   const WARM_FRESH_TTL_MS = 5000;
   let warmBootstrap: {
     at: number;
@@ -123,8 +133,6 @@ export function createFileTreeServer(dataDir: string): McpServer {
   } | null = null;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
   let cachedClientRoot: { resolved: boolean; value: string | undefined } = { resolved: false, value: undefined };
-  let cachedDefaultHtml: string | null = null;
-  let cachedUiAssets: UiAssetsBundle | null = null;
 
   function isWarmGitMetaStale(): boolean {
     if (!warmBootstrap) return false;
@@ -137,13 +145,30 @@ export function createFileTreeServer(dataDir: string): McpServer {
 
   try {
     if (!process.env.FILETREE_APP_HTML) {
+      cachedDefaultHtmlMtimeMs = fsSync.statSync(DEFAULT_HTML_PATH).mtimeMs;
       cachedDefaultHtml = fsSync.readFileSync(DEFAULT_HTML_PATH, 'utf8');
     }
   } catch {
     cachedDefaultHtml = null;
+    cachedDefaultHtmlMtimeMs = 0;
   }
 
   cachedUiAssets = loadUiAssetsSync(DEFAULT_ASSETS_PATH);
+
+  function refreshDiskBundlesIfUpgraded(): void {
+    if (process.env.FILETREE_APP_HTML) return;
+    try {
+      const mtime = fsSync.statSync(DEFAULT_HTML_PATH).mtimeMs;
+      if (mtime !== cachedDefaultHtmlMtimeMs) {
+        cachedDefaultHtmlMtimeMs = mtime;
+        cachedDefaultHtml = null;
+        cachedUiAssets = null;
+        updateChecker.refreshCurrentVersionFromDisk();
+      }
+    } catch {
+      // Keep existing cache if stat fails transiently.
+    }
+  }
 
   function loadUiAssets(): UiAssetsBundle | null {
     if (cachedUiAssets) return cachedUiAssets;
@@ -303,6 +328,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
       _meta: { ui: { prefersBorder: false } },
     },
     async () => {
+      refreshDiskBundlesIfUpgraded();
       const envHtmlPath = process.env.FILETREE_APP_HTML;
       let html: string;
       if (!envHtmlPath && cachedDefaultHtml !== null) {
@@ -311,7 +337,14 @@ export function createFileTreeServer(dataDir: string): McpServer {
         const htmlPath = envHtmlPath || DEFAULT_HTML_PATH;
         try {
           html = await fs.readFile(htmlPath, 'utf8');
-          if (!envHtmlPath) cachedDefaultHtml = html;
+          if (!envHtmlPath) {
+            cachedDefaultHtml = html;
+            try {
+              cachedDefaultHtmlMtimeMs = fsSync.statSync(htmlPath).mtimeMs;
+            } catch {
+              // Non-fatal.
+            }
+          }
         } catch {
           html =
             '<!doctype html><html><body style="font-family:sans-serif;padding:16px">' +
@@ -963,8 +996,60 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ force }) => {
       try {
+        updateChecker.refreshCurrentVersionFromDisk();
         const result = await updateChecker.check(force ?? false);
         return okResult('ok', { kind: 'update_check', ...result });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_perform_upgrade',
+    {
+      description: 'Start a non-blocking background self-upgrade to the latest GitHub Release.',
+      inputSchema: z.object({}),
+      _meta: APP_ONLY_META,
+    },
+    async () => {
+      try {
+        const status = updateChecker.startUpgrade();
+        return okResult('ok', { kind: 'upgrade_status', ...status });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_upgrade_status',
+    {
+      description: 'Read current background self-upgrade progress.',
+      inputSchema: z.object({}),
+      _meta: APP_ONLY_META,
+    },
+    async () => {
+      try {
+        const status = updateChecker.getUpgradeStatus();
+        return okResult('ok', { kind: 'upgrade_status', ...status });
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'app_version',
+    {
+      description: 'Return the currently installed FileTree version.',
+      inputSchema: z.object({}),
+      _meta: APP_ONLY_META,
+    },
+    async () => {
+      try {
+        updateChecker.refreshCurrentVersionFromDisk();
+        return okResult('ok', { kind: 'version', version: updateChecker.getCurrentVersion(), pid: process.pid });
       } catch (err) {
         return errResult(err);
       }

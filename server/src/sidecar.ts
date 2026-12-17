@@ -63,14 +63,65 @@ function shortHash(text: string): string {
 function startSidecar(): void {
   const app = new SidecarApp();
   const dataDir = resolveSidecarDataDir();
-  const core = createSidecarCore(dataDir);
 
-  // Pre-load static templates and bundles once into memory (0 syscalls on request path).
-  const indexTemplate = readStaticOnce(path.join(__dirname, 'index.html'));
-  const cssContent = readStaticOnce(path.join(__dirname, 'styles.css'));
-  const jsContent = readStaticOnce(path.join(__dirname, 'app.js'));
-  const cssHash = shortHash(cssContent);
-  const jsHash = shortHash(jsContent);
+  // Keep static templates and bundles in memory (0 syscalls on request path) and
+  // support atomic hot-reload from disk right after a background self-upgrade.
+  let indexTemplate = '';
+  let cssContent = '';
+  let jsContent = '';
+  let restartPending = false;
+
+  const registerHashedAssets = (): void => {
+    const cssHash = shortHash(cssContent);
+    const jsHash = shortHash(jsContent);
+    const curCss = cssContent;
+    const curJs = jsContent;
+    app.api(
+      `/styles.${cssHash}.css`,
+      () => new Response(curCss, { contentType: 'text/css; charset=utf-8', headers: IMMUTABLE_CACHE_HEADERS }),
+      'GET',
+    );
+    app.api(
+      `/app.${jsHash}.js`,
+      () => new Response(curJs, { contentType: 'application/javascript; charset=utf-8', headers: IMMUTABLE_CACHE_HEADERS }),
+      'GET',
+    );
+  };
+
+  const loadStaticBundleFromDisk = (): void => {
+    indexTemplate = readStaticOnce(path.join(__dirname, 'index.html'));
+    cssContent = readStaticOnce(path.join(__dirname, 'styles.css'));
+    jsContent = readStaticOnce(path.join(__dirname, 'app.js'));
+    registerHashedAssets();
+  };
+
+  loadStaticBundleFromDisk();
+
+  const scheduleSelfRestart = (): void => {
+    if (restartPending) return;
+    restartPending = true;
+    // Allow the HTTP response to flush, race app.close() against keep-alive sockets,
+    // and exit cleanly so Antigravity's restart_policy="always" boots the new main.mjs.
+    setTimeout(() => {
+      void Promise.race([
+        app.close().catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+      ]).finally(() => {
+        process.exit(0);
+      });
+    }, 180);
+  };
+
+  const core = createSidecarCore(dataDir, {
+    updateChecker: {
+      onUpgradeInstalled: ({ fromVersion, toVersion }) => {
+        console.log(`[filetree] upgraded on disk: v${fromVersion} -> v${toVersion}`);
+        loadStaticBundleFromDisk();
+        core.invalidateAssetsCache();
+      },
+    },
+    onRestartRequested: scheduleSelfRestart,
+  });
 
   const serveSsrPage = async () => {
     const html = await core.renderIndexHtml(indexTemplate);
@@ -84,16 +135,6 @@ function startSidecar(): void {
   // Content-hashed paths carry immutable 1-year browser cache headers (immune to query-stripping caches).
   app.page('/', serveSsrPage);
   app.page('/index.html', serveSsrPage);
-  app.api(
-    `/styles.${cssHash}.css`,
-    () => new Response(cssContent, { contentType: 'text/css; charset=utf-8', headers: IMMUTABLE_CACHE_HEADERS }),
-    'GET',
-  );
-  app.api(
-    `/app.${jsHash}.js`,
-    () => new Response(jsContent, { contentType: 'application/javascript; charset=utf-8', headers: IMMUTABLE_CACHE_HEADERS }),
-    'GET',
-  );
   app.api(
     '/styles.css',
     () => new Response(cssContent, { contentType: 'text/css; charset=utf-8', headers: NO_CACHE_HTML_HEADERS }),

@@ -48,13 +48,22 @@ export interface UpdateCheckResult {
   status: 'up_to_date' | 'update_available' | 'disabled' | 'error';
   currentVersion: string;
   latestVersion: string;
+  tagName: string;
   releaseName: string;
   releaseUrl: string;
   releaseNotes: string;
   publishedAt: string;
   checkedAt: number;
-  dismissed: boolean;
-  updateCommand: string;
+  error?: string;
+}
+
+export interface UpgradeStatus {
+  phase: 'idle' | 'downloading' | 'installing' | 'ready' | 'error';
+  currentVersion: string;
+  targetVersion: string;
+  installedVersion?: string;
+  restartScheduled?: boolean;
+  pid?: number;
   error?: string;
 }
 

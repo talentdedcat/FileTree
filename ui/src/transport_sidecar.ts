@@ -59,6 +59,8 @@ const READ_ACTIONS = new Set([
   'explain_ignore',
   'ui_assets',
   'check_update',
+  'upgrade_status',
+  'version',
 ]);
 
 const REQUEST_TIMEOUT_MS = 10_000;
