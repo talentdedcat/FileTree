@@ -30,7 +30,7 @@ const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 3000;
 const MAX_NOTES_CHARS = 1200;
 const FALLBACK_REPO_SLUG = 'talentdedcat/FileTree';
-const FALLBACK_VERSION = '1.2.1';
+const FALLBACK_VERSION = '1.2.2';
 
 const REQUIRED_RELEASE_FILES = [
   'plugin.json',
@@ -300,7 +300,7 @@ export class UpdateChecker {
     return this.currentVersion;
   }
 
-  /** Re-read plugin.json from disk to pick up upgrades applied by another process (e.g. Sidecar). */
+  /** Re-read plugin.json from disk to pick up upgrades applied out-of-band. */
   refreshCurrentVersionFromDisk(): string {
     if (!this.pluginJsonPath) return this.currentVersion;
     const meta = readPluginMeta(this.pluginJsonPath);
@@ -753,7 +753,10 @@ export class UpdateChecker {
     if (this.upgradeTask) {
       return this.getUpgradeStatus();
     }
-    if (this.upgradeStatus.phase === 'ready') {
+    if (
+      this.upgradeStatus.phase === 'ready' &&
+      (!this.memCache?.latestVersion || compareSemver(this.memCache.latestVersion, this.currentVersion) <= 0)
+    ) {
       return this.getUpgradeStatus();
     }
     this.upgradeStatus = {

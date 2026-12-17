@@ -1,7 +1,7 @@
 /**
  * FileTree frontend controller.
  *
- * Pure TypeScript + fine-grained DOM rendering over the Sidecar or MCP App transport.
+ * Pure TypeScript + fine-grained DOM rendering over the FileTree MCP App transport.
  * Zero framework overhead, exact Git-ignore visual styling, lazy tree browsing,
  * search, live editing, VS Code-style tabs, and chat citation.
  */
@@ -207,7 +207,7 @@ const state = {
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
-let settingsAssetsPromise: Promise<void> | null = null;
+let settingsAssetsPromise: Promise<boolean> | null = null;
 let settingsToggleSeq = 0;
 let gitSyncInFlight = false;
 let lastGitSyncAt = 0;
@@ -222,7 +222,7 @@ let lastTabClick: { absPath: string; at: number } | null = null;
 let upgradePollTimer: ReturnType<typeof setTimeout> | null = null;
 const UPGRADE_POLL_MS = 450;
 
-function ensureSettingsAssetsLoaded(): Promise<void> {
+function ensureSettingsAssetsLoaded(): Promise<boolean> {
   if (settingsAssetsPromise) return settingsAssetsPromise;
   settingsAssetsPromise = callAction<{
     allThemesCss?: string;
@@ -241,9 +241,12 @@ function ensureSettingsAssetsLoaded(): Promise<void> {
         installFolderStyleSvgs(res.folderStyles);
       }
       if (state.settingsOpen) renderOverlay();
+      return Boolean(document.getElementById('ft-extra-themes'));
     })
-    .catch(() => {
+    .catch((err) => {
       settingsAssetsPromise = null;
+      showToast(err instanceof Error ? err.message : String(err), 'err');
+      return false;
     });
   return settingsAssetsPromise;
 }
@@ -3229,7 +3232,7 @@ function renderOverlay(): void {
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.1')}</span>
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.2')}</span>
                 ${
                   state.checkingUpdate
                     ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`
@@ -3601,8 +3604,8 @@ function mountShell(): void {
       } else {
         state.branchOpen = false;
         state.contextMenu = null;
-        void ensureSettingsAssetsLoaded().then(() => {
-          if (seq !== settingsToggleSeq || state.branchOpen || state.modal) return;
+        void ensureSettingsAssetsLoaded().then((ok) => {
+          if (!ok || seq !== settingsToggleSeq || state.branchOpen || state.modal) return;
           state.settingsOpen = true;
           renderTopbar();
           renderStatusbar();
@@ -4486,7 +4489,7 @@ function mountShell(): void {
 }
 
 // ---------------------------------------------------------------------------
-// App bootstrap over Sidecar or MCP App transport
+// App bootstrap over MCP App transport
 // ---------------------------------------------------------------------------
 
 export async function startFileTreeApp(transport: FileTreeTransport): Promise<void> {
@@ -4538,7 +4541,7 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
     if (!state.bootstrapped) return;
     void callAction<UpgradeStatus>('upgrade_status', {})
       .then((st) => {
-        if (st.phase === 'downloading' || st.phase === 'installing' || st.phase === 'ready') {
+        if (st.phase === 'downloading' || st.phase === 'installing') {
           handleUpgradeStatusUpdate(st);
         }
       })

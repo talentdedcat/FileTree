@@ -7,7 +7,7 @@
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="仅支持 Antigravity App" src="https://img.shields.io/badge/Antigravity-仅支持_Desktop_App-d97706?style=flat">
     <img alt="Antigravity MCP App" src="https://img.shields.io/badge/UI-MCP_App-2563eb?style=flat">
-    <img alt="版本 v1.2.1" src="https://img.shields.io/badge/release-v1.2.1-1683c7?style=flat">
+    <img alt="版本 v1.2.2" src="https://img.shields.io/badge/release-v1.2.2-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>

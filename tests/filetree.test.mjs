@@ -1105,6 +1105,9 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   let releaseDownloadNow;
   const allowDownloadFinish = new Promise((r) => (releaseDownloadNow = r));
 
+  let activeReleaseTag = 'v1.3.0';
+  let activeTarballBytes = tarballBytes;
+
   const upgChecker = new updMod.UpdateChecker(upgDataDir, upgPrefsStore, {
     pluginRoot: installedPluginDir,
     repoSlug: 'talentdedcat/FileTree',
@@ -1116,10 +1119,10 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
       if (u.endsWith('/releases/latest')) {
         return new Response(
           JSON.stringify({
-            tag_name: 'v1.3.0',
-            name: 'FileTree 1.3.0',
-            html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
-            tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
+            tag_name: activeReleaseTag,
+            name: `FileTree ${activeReleaseTag}`,
+            html_url: `https://github.com/talentdedcat/FileTree/releases/tag/${activeReleaseTag}`,
+            tarball_url: `https://api.github.com/repos/talentdedcat/FileTree/tarball/${activeReleaseTag}`,
             body: 'Auto-upgrade test release',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -1128,7 +1131,10 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
       if (u.includes('/tarball/v1.3.0')) {
         releaseDownloadGate();
         await allowDownloadFinish;
-        return new Response(tarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+        return new Response(activeTarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+      }
+      if (u.includes('/tarball/v1.4.0')) {
+        return new Response(activeTarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
       }
       return new Response('not found', { status: 404 });
     },
@@ -1171,6 +1177,26 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   assert.equal(upgChecker.getCurrentVersion(), '1.3.0');
   const postCheck = await upgChecker.check(false);
   assert.equal(postCheck.status, 'up_to_date');
+
+  // 5b. Subsequent upgrade in the same long-lived MCP process must work after a prior 'ready' phase
+  const rel140Parent = path.join(base, 'rel_src_140');
+  const rel140Folder = path.join(rel140Parent, 'talentdedcat-FileTree-def5678');
+  writePluginFixture(rel140Folder, '1.4.0', { 'v140_marker.txt': 'ok' });
+  const tarball140Path = path.join(base, 'v1.4.0.tar.gz');
+  execFileSync('tar', ['-czf', tarball140Path, '-C', rel140Parent, 'talentdedcat-FileTree-def5678']);
+  activeReleaseTag = 'v1.4.0';
+  activeTarballBytes = fs.readFileSync(tarball140Path);
+  const check140 = await upgChecker.check(true);
+  assert.equal(check140.status, 'update_available');
+  assert.equal(check140.latestVersion, '1.4.0');
+  const start140 = upgChecker.startUpgrade();
+  assert.equal(start140.phase, 'downloading', 'startUpgrade must not stay stuck at prior ready phase');
+  const done140 = await upgChecker.waitForUpgrade();
+  assert.equal(done140.phase, 'ready');
+  assert.equal(done140.installedVersion, '1.4.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(installedPluginDir, 'plugin.json'), 'utf8')).version, '1.4.0');
+  assert.equal(fs.existsSync(path.join(installedPluginDir, 'new_v130_marker.txt')), false);
+  assert.ok(fs.existsSync(path.join(installedPluginDir, 'v140_marker.txt')));
 
   // 6. Failure safety: corrupt archive & .git dev checkout leave current installation 100% intact
   const failPluginDir = path.join(base, 'fail_filetree');

@@ -142,6 +142,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
     gitMetaSig: string;
     payload: Record<string, unknown>;
   } | null = null;
+  let warmEpoch = 0;
   let inFlightBootstrap: Promise<Record<string, unknown>> | null = null;
   let cachedClientRoot: { resolved: boolean; value: string | undefined } = { resolved: false, value: undefined };
 
@@ -232,6 +233,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
   }
 
   function markWarmStale(triggerRewarm = true): void {
+    warmEpoch++;
     if (warmBootstrap) {
       warmBootstrap.at = 0;
     }
@@ -248,7 +250,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
 
   const server = new McpServer({
     name: 'filetree',
-    version: '1.2.1',
+    version: '1.2.2',
   });
 
   // Re-evaluate host workspace roots as soon as Antigravity completes MCP initialize
@@ -330,6 +332,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
     remember = false,
     forceGitRefresh = false,
   ): Promise<Record<string, unknown>> {
+    const startEpoch = warmEpoch;
     const compute = async (): Promise<Record<string, unknown>> => {
       let prefs = await prefsStore.load();
       let candidateRoot = requestedRoot?.trim() || undefined;
@@ -369,7 +372,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
         prefs,
         listing,
       };
-      if (!requestedRoot || remember) {
+      if (remember || (!requestedRoot && startEpoch === warmEpoch)) {
+        if (remember) warmEpoch++;
         const repoRoot = listing.git.isRepo ? listing.git.repoRoot : '';
         const gitMetaSig = repoRoot ? (readRepoMetaSignature(repoRoot)?.sig ?? '') : '';
         warmBootstrap = {
@@ -631,7 +635,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root: rawRoot }) => {
       try {
-        clearWarmCache();
+        markWarmStale(false);
         const payload = await buildBootstrapPayload(rawRoot, true);
         return okResult('ok', { ...payload, kind: 'root_state' });
       } catch (err) {
@@ -715,8 +719,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root, relPath, content, expectedMtimeMs, force }) => {
       try {
-        clearWarmCache();
         const result = await writeFileEntry(root, relPath, content, { expectedMtimeMs, force });
+        clearWarmCache();
         return okResult('saved', { kind: 'file_write', result });
       } catch (err) {
         return errResult(err);
@@ -739,8 +743,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root, parentRel, name, kind, content }) => {
       try {
-        clearWarmCache();
         const created = await createEntry(root, parentRel, name, kind, content ?? '');
+        clearWarmCache();
         return okResult('created', { kind: 'entry_created', created });
       } catch (err) {
         return errResult(err);
@@ -761,8 +765,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root, oldRel, newRel }) => {
       try {
-        clearWarmCache();
         const renamed = await renameEntry(root, oldRel, newRel);
+        clearWarmCache();
         return okResult('renamed', { kind: 'entry_renamed', renamed });
       } catch (err) {
         return errResult(err);
@@ -782,8 +786,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root, relPath }) => {
       try {
-        clearWarmCache();
         const duplicated = await duplicateEntry(root, relPath);
+        clearWarmCache();
         return okResult('duplicated', { kind: 'entry_duplicated', duplicated });
       } catch (err) {
         return errResult(err);
@@ -804,8 +808,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     },
     async ({ root, relPath, recursive }) => {
       try {
-        clearWarmCache();
         const deleted = await deleteEntry(root, relPath, recursive ?? false);
+        clearWarmCache();
         return okResult('ok', { kind: 'entry_deleted', deleted });
       } catch (err) {
         return errResult(err);
@@ -955,8 +959,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
     async ({ root, branch, kind, create }) => {
       try {
         const validRoot = validateRootDir(root);
-        clearWarmCache();
         const result = await checkoutGitBranch(validRoot, { branch, kind, create });
+        clearWarmCache();
         return okResult(`Switched to ${result.branch}`, { kind: 'git_checkout', ...result });
       } catch (err) {
         return errResult(err);
