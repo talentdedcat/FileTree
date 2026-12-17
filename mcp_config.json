@@ -1,12 +1,17 @@
 {
   "mcpServers": {
     "explorer": {
-      "command": "bash",
+      "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/bin/filetree-server",
+        "${PLUGIN_ROOT}/server/dist/server.mjs",
         "--data-dir",
         "${PLUGIN_DATA}"
-      ]
+      ],
+      "tools": {
+        "open_file_explorer": {
+          "eager": true
+        }
+      }
     }
   }
 }

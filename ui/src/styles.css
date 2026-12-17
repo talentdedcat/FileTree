@@ -2053,6 +2053,7 @@ button, input, select, textarea {
   -webkit-text-fill-color: transparent;
 }
 
+/* @PREVIEW_CSS_START */
 /* Markdown Preview */
 .md-preview {
   padding: 16px 24px 32px 24px;
@@ -2202,6 +2203,7 @@ button, input, select, textarea {
   background: var(--bg-2);
   font-weight: 600;
 }
+/* @PREVIEW_CSS_END */
 
 /* Image Preview */
 .image-preview-wrap {
@@ -2356,6 +2358,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* @SETTINGS_CSS_START */
 /* Settings Popover */
 .popover {
   position: fixed;
@@ -2560,6 +2563,7 @@ kbd {
   border-radius: 6px;
   padding: 6px 8px;
 }
+/* @SETTINGS_CSS_END */
 
 /* Git Branch Switcher Popover */
 .branch-popover {
@@ -3037,6 +3041,7 @@ kbd {
   to { transform: rotate(360deg); }
 }
 
+/* @SETTINGS_UPDATE_CSS_START */
 .upd-btn {
   display: inline-flex;
   align-items: center;
@@ -3120,3 +3125,4 @@ kbd {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 35%, var(--bd-2));
 }
+/* @SETTINGS_UPDATE_CSS_END */

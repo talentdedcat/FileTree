@@ -1,5 +1,5 @@
 /**
- * Transport interface and URI helpers for the FileTree UI (Sidecar & MCP App).
+ * Transport interface and URI helpers for the FileTree MCP App UI.
  */
 
 export interface ChatAttachPayload {
@@ -23,7 +23,7 @@ export interface TransportHandlers {
 }
 
 export interface FileTreeTransport {
-  readonly mode: 'sidecar' | 'mcp';
+  readonly mode: 'mcp';
   canAttachToChat(): boolean;
   canOpenNativeFile(): boolean;
   getAttachedCount(): number;

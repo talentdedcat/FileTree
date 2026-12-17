@@ -1,17 +1,13 @@
 /**
- * Build script for the FileTree Antigravity plugin (Sidecar aux_pane + MCP App global).
+ * Build script for the FileTree Antigravity MCP App plugin (`aux_pane` + `global`).
  *
  * Produces:
- *   1. ui/dist/ui_assets.json        (per-theme CSS, per-language i18n, folder style SVGs)
- *   2. server/dist/server.mjs        (pre-warmed MCP App stdio server bundle)
- *   3. ui/dist/app.html              (slim classic-IIFE MCP App HTML shell with SSR slots)
- *   4. sidecars/explorer/main.mjs    (persistent Sidecar HTTP server bundle)
- *   5. sidecars/explorer/{index.html,styles.css,app.js}
- *      (immutable content-hashed static assets + tiny CSP-safe SSR HTML template)
+ *   1. ui/dist/ui_assets.json  (per-theme CSS, lazy settings/preview CSS, per-language i18n, folder style SVGs)
+ *   2. server/dist/server.mjs  (boot-pre-warmed MCP App stdio server bundle)
+ *   3. ui/dist/app.html        (slim classic-IIFE MCP App HTML shell with SSR slots)
  */
 
 import { build } from 'esbuild';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,10 +28,6 @@ const pruneZodLocalesPlugin = {
   },
 };
 
-function shortHash(text) {
-  return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 8);
-}
-
 async function minifyCss(contents) {
   const res = await build({
     stdin: { contents, loader: 'css' },
@@ -44,6 +36,17 @@ async function minifyCss(contents) {
     write: false,
   });
   return res.outputFiles[0].text.replace(/<\/style>/gi, '<\\/style>');
+}
+
+function extractMarkedBlock(css, startMarker, endMarker) {
+  const start = css.indexOf(startMarker);
+  const end = css.indexOf(endMarker);
+  if (start < 0 || end < 0 || end < start) {
+    throw new Error(`Missing CSS split markers: ${startMarker} .. ${endMarker}`);
+  }
+  const block = css.slice(start + startMarker.length, end);
+  const rest = css.slice(0, start) + css.slice(end + endMarker.length);
+  return { block, rest };
 }
 
 /**
@@ -62,31 +65,32 @@ function splitThemeSection(sectionCss, attrName) {
 
 async function buildCssAndAssets() {
   const cssPath = path.join(rootDir, 'ui', 'src', 'styles.css');
-  const rawCss = fs.readFileSync(cssPath, 'utf8');
+  let baseRaw = fs.readFileSync(cssPath, 'utf8');
 
-  const codeStart = rawCss.indexOf('/* @CODE_THEMES_START */');
-  const codeEnd = rawCss.indexOf('/* @CODE_THEMES_END */');
-  const folderStart = rawCss.indexOf('/* @FOLDER_THEMES_START */');
-  const folderEnd = rawCss.indexOf('/* @FOLDER_THEMES_END */');
-  if (codeStart < 0 || codeEnd < 0 || folderStart < 0 || folderEnd < 0) {
-    throw new Error('Missing theme split markers in ui/src/styles.css');
-  }
+  const codeBlock = extractMarkedBlock(baseRaw, '/* @CODE_THEMES_START */', '/* @CODE_THEMES_END */');
+  baseRaw = codeBlock.rest;
+  const folderBlock = extractMarkedBlock(baseRaw, '/* @FOLDER_THEMES_START */', '/* @FOLDER_THEMES_END */');
+  baseRaw = folderBlock.rest;
+  const previewBlock = extractMarkedBlock(baseRaw, '/* @PREVIEW_CSS_START */', '/* @PREVIEW_CSS_END */');
+  baseRaw = previewBlock.rest;
+  const settingsBlock = extractMarkedBlock(baseRaw, '/* @SETTINGS_CSS_START */', '/* @SETTINGS_CSS_END */');
+  baseRaw = settingsBlock.rest;
+  const settingsUpdateBlock = extractMarkedBlock(
+    baseRaw,
+    '/* @SETTINGS_UPDATE_CSS_START */',
+    '/* @SETTINGS_UPDATE_CSS_END */',
+  );
+  baseRaw = settingsUpdateBlock.rest;
 
-  const codeSection = rawCss.slice(codeStart, codeEnd);
-  const folderSection = rawCss.slice(folderStart, folderEnd);
-  const baseRaw =
-    rawCss.slice(0, codeStart) +
-    rawCss.slice(codeEnd + '/* @CODE_THEMES_END */'.length, folderStart) +
-    rawCss.slice(folderEnd + '/* @FOLDER_THEMES_END */'.length);
+  const codeBuckets = splitThemeSection(codeBlock.block, 'data-code-theme');
+  const folderBuckets = splitThemeSection(folderBlock.block, 'data-folder-theme');
 
-  const codeBuckets = splitThemeSection(codeSection, 'data-code-theme');
-  const folderBuckets = splitThemeSection(folderSection, 'data-folder-theme');
-
-  const [baseCss, codeEntries, folderEntries, allThemesCss] = await Promise.all([
+  const [baseCss, codeEntries, folderEntries, allThemesCss, previewCss] = await Promise.all([
     minifyCss(baseRaw),
     Promise.all([...codeBuckets.entries()].map(async ([id, css]) => [id, await minifyCss(css)])),
     Promise.all([...folderBuckets.entries()].map(async ([id, css]) => [id, await minifyCss(css)])),
-    minifyCss(codeSection + '\n' + folderSection),
+    minifyCss(codeBlock.block + '\n' + folderBlock.block + '\n' + settingsBlock.block + '\n' + settingsUpdateBlock.block),
+    minifyCss(previewBlock.block),
   ]);
 
   // Bundle and load pure-data TS modules (i18n_locales.ts & folder_styles.ts) cleanly in memory.
@@ -114,6 +118,7 @@ async function buildCssAndAssets() {
     codeThemes: Object.fromEntries(codeEntries),
     folderThemes: Object.fromEntries(folderEntries),
     allThemesCss,
+    previewCss,
     folderStyles: folderStyleMod.FOLDER_STYLE_SVGS,
     i18n: {
       zh: i18nMod.ZH_RAW,
@@ -151,75 +156,6 @@ async function buildMcpServer() {
 
   const sizeKiB = (fs.statSync(outfile).size / 1024).toFixed(1);
   console.log(`Built ${outfile} (${sizeKiB} KiB)`);
-}
-
-async function buildSidecarBackend() {
-  const entry = path.join(rootDir, 'server', 'src', 'sidecar.ts');
-  const outfile = path.join(rootDir, 'sidecars', 'explorer', 'main.mjs');
-  fs.mkdirSync(path.dirname(outfile), { recursive: true });
-
-  await build({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: ['node20'],
-    minify: true,
-    external: ['sidecar_sdk'],
-  });
-
-  const sizeKiB = (fs.statSync(outfile).size / 1024).toFixed(1);
-  console.log(`Built ${outfile} (${sizeKiB} KiB)`);
-}
-
-async function buildSidecarUi(baseCss) {
-  const sidecarDir = path.join(rootDir, 'sidecars', 'explorer');
-  fs.mkdirSync(sidecarDir, { recursive: true });
-
-  // Classic IIFE avoids ESM CORS restrictions under Electron's plugin:// protocol.
-  const jsRes = await build({
-    entryPoints: [path.join(rootDir, 'ui', 'src', 'entry_sidecar.ts')],
-    bundle: true,
-    minify: true,
-    format: 'iife',
-    target: ['es2020'],
-    write: false,
-  });
-
-  const jsText = jsRes.outputFiles[0].text;
-  const jsHash = shortHash(jsText);
-  const cssHash = shortHash(baseCss);
-
-  const jsOut = path.join(sidecarDir, 'app.js');
-  const cssOut = path.join(sidecarDir, 'styles.css');
-  const htmlOut = path.join(sidecarDir, 'index.html');
-
-  fs.writeFileSync(jsOut, jsText, 'utf8');
-  fs.writeFileSync(cssOut, baseCss, 'utf8');
-
-  const html = `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FileTree</title>
-  <script src="/preload.js"></script>
-  <link rel="stylesheet" href="/styles.${cssHash}.css" />
-  <style id="ft-base-css">/*__FILETREE_THEME_CSS__*/</style>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="application/json" id="ft-ssr-data">/*__FILETREE_SSR_JSON__*/null</script>
-  <script src="/app.${jsHash}.js"></script>
-</body>
-</html>
-`;
-  fs.writeFileSync(htmlOut, html, 'utf8');
-
-  const jsKiB = (Buffer.byteLength(jsText, 'utf8') / 1024).toFixed(1);
-  const cssKiB = (Buffer.byteLength(baseCss, 'utf8') / 1024).toFixed(1);
-  console.log(`Built Sidecar UI: index.html + app.js (${jsKiB} KiB IIFE, v=${jsHash}) + styles.css (${cssKiB} KiB, v=${cssHash})`);
 }
 
 async function buildMcpUi(baseCss) {
@@ -263,7 +199,5 @@ async function buildMcpUi(baseCss) {
 const { baseCss } = await buildCssAndAssets();
 await Promise.all([
   buildMcpServer(),
-  buildSidecarBackend(),
-  buildSidecarUi(baseCss),
   buildMcpUi(baseCss),
 ]);

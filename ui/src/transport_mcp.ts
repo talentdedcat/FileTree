@@ -36,6 +36,9 @@ const ACTION_TO_TOOL: Record<string, string> = {
   ui_assets: 'app_ui_assets',
   render_preview: 'app_render_preview',
   check_update: 'app_check_update',
+  perform_upgrade: 'app_perform_upgrade',
+  upgrade_status: 'app_upgrade_status',
+  version: 'app_version',
 };
 
 function applyTheme(theme: string | undefined): void {
@@ -45,12 +48,25 @@ function applyTheme(theme: string | undefined): void {
   }
 }
 
-export function createMcpTransport(): FileTreeTransport {
-  const app = new McpAppBridge({ name: 'FileTree', version: '1.2.1' });
+export function createMcpTransport(injectedApp?: McpAppBridge): FileTreeTransport {
+  const app = injectedApp ?? new McpAppBridge({ name: 'FileTree', version: '1.2.1' });
   let canUpdateContext = false;
   let canSendMessage = false;
   let receivedBootstrap = false;
   let receivedToolInput = false;
+  let isConnected = false;
+  let resolveConnectReady: (() => void) | null = null;
+  const connectReady = new Promise<void>((resolve) => {
+    resolveConnectReady = resolve;
+  });
+
+  async function waitForHandshake(): Promise<void> {
+    if (isConnected) return;
+    await Promise.race([
+      connectReady,
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  }
 
   // Ordered map keyed by `${absPath}${rangeTag}` for the active turn's sequential citations.
   // Automatically starts a fresh batch after the user spends time away in the chat composer
@@ -132,6 +148,7 @@ export function createMcpTransport(): FileTreeTransport {
     call: callTool,
 
     async openNativeFile(absPath: string): Promise<boolean> {
+      await waitForHandshake();
       try {
         const res = await app.request<{ isError?: boolean }>('com.google.antigravity/toggle-aux-pane', {
           tabType: 'fileView',
@@ -146,7 +163,14 @@ export function createMcpTransport(): FileTreeTransport {
     async citeToChat(
       payload: ChatAttachPayload,
     ): Promise<'attached' | 'updated' | 'already_present' | 'unsupported'> {
+      await waitForHandshake();
       if (!canUpdateContext) return 'unsupported';
+
+      // Guard against click firing before window focus when returning from the chat composer.
+      if (lastBlurAt > 0 && Date.now() - lastBlurAt >= TURN_RESET_BLUR_MS) {
+        staleBatch = true;
+        lastBlurAt = 0;
+      }
 
       // Start a clean batch if the user returned after spending time in the chat composer
       // (without clearing the composer unsolicited until they actively cite something new).
@@ -234,15 +258,20 @@ export function createMcpTransport(): FileTreeTransport {
         if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
       };
 
-      await app.connect();
+      try {
+        await app.connect();
+      } finally {
+        const caps = app.getHostCapabilities();
+        canUpdateContext = Boolean(caps?.updateModelContext);
+        canSendMessage = Boolean(caps?.message);
+        isConnected = true;
+        resolveConnectReady?.();
+      }
 
       const ctx = app.getHostContext();
       if (ctx?.theme) applyTheme(ctx.theme);
       if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 
-      const caps = app.getHostCapabilities();
-      canUpdateContext = Boolean(caps?.updateModelContext);
-      canSendMessage = Boolean(caps?.message);
       handlers.onCapabilitiesChange();
 
       // If Frame 1 rendered from a stale warm snapshot (e.g. after hours idle), silently

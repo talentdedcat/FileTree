@@ -6,18 +6,18 @@
     <img alt="Linux 与 macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="仅支持 Antigravity App" src="https://img.shields.io/badge/Antigravity-仅支持_Desktop_App-d97706?style=flat">
-    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/UI-Sidecar_%2B_MCP-2563eb?style=flat">
+    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/UI-MCP_App-2563eb?style=flat">
     <img alt="版本 v1.2.1" src="https://img.shields.io/badge/release-v1.2.1-1683c7?style=flat">
     <img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p><a href="../README.md">English</a> · 简体中文</p>
-  <p><strong>右侧 Sidecar 极限秒开</strong> · <strong>Git 分支切换</strong> · <strong>VS Code 多标签页</strong> · <strong>10 套 VS Code 主题</strong></p>
+  <p><strong>启动预热 MCP App 右侧栏</strong> · <strong>原生输入框引用胶囊</strong> · <strong>Git 分支切换</strong> · <strong>VS Code 多标签页</strong></p>
 </div>
 
-FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（常驻 Sidecar + MCP App + Skill）。右侧辅助栏（`aux_pane`）采用 Antigravity 原生常驻 Sidecar + 首帧 SSR + 不可变哈希静态资源缓存，即使在远程 SSH 下也能秒开；左侧全页视图（`global`）与 Agent 调用入口由本地 stdio MCP 提供。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
+FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览与编辑插件（启动预热 MCP App + Skill）。右侧辅助栏（`aux_pane`）与左侧全页视图（`global`）统一运行在随 Antigravity 启动自动拉起的本地 stdio MCP 服务端上（`"command": "node"`，预热工作区与首帧 SSR HTML 内存缓存），并通过 Antigravity 官方 `app.updateModelContext()` 接口，支持点击文件、右键选区或点击代码选区右上角悬浮小标，**真正在 Gemini 对话输入框上方依次生成可见的引用胶囊**。内置基于真实 Git 规则的忽略文件虚化斜体、Git 分支切换（含非 Git 目录优雅展示）、双语悬浮提示、VS Code 矢量图标与顶部多标签页、35+ 语言高亮、打开即编辑、Git Diff 查看、全局搜索与完整的文件管理功能。
 
 > [!IMPORTANT]
-> **仅支持 Antigravity Desktop App 使用。** FileTree 的 Sidecar / MCP App 可视化界面**只能**在 **Antigravity 桌面端 App**（Linux / macOS）中打开和使用；纯终端 `agy` CLI **无法**显示图形界面，仅用于命令行安装、校验与卸载插件。
+> **仅支持 Antigravity Desktop App 使用。** FileTree 的 MCP App 可视化界面**只能**在 **Antigravity 桌面端 App** 中打开和使用；纯终端 `agy` CLI **无法**显示图形界面，仅用于命令行安装、校验与卸载插件。
 
 ## 界面预览
 
@@ -26,7 +26,7 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 <p align="center">
   <img src="../assets/preview-explorer.png" alt="FileTree 右侧辅助栏主界面、gitignore 虚化与 VS Code 多标签页实机截图" width="880">
 </p>
-<p align="center"><sub>右侧常驻 Sidecar 主界面：实时 <code>.gitignore</code> 虚化斜体、Material 文件夹徽章、VS Code 多标签页与打开即编辑。</sub></p>
+<p align="center"><sub>右侧辅助栏主界面：实时 <code>.gitignore</code> 虚化斜体、Material 文件夹徽章、VS Code 多标签页与打开即编辑。</sub></p>
 
 <p align="center">
   <img src="../assets/preview-branch.png" alt="FileTree 实时 Git 分支切换弹窗实机截图" width="880">
@@ -50,9 +50,9 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
 
 ## 核心亮点
 
-- **右侧辅助栏 Sidecar 极限秒开 + 左侧全页 MCP App**：
-  - 右侧 `aux_pane` 运行在常驻 Sidecar（`restart_policy: "always"`，随 Antigravity 启动自动拉起并常驻预热），静态 JS/CSS 使用带内容哈希的不可变强缓存（`Cache-Control: immutable`），每次仅传输约 `15 KiB` 的首帧 SSR HTML（仅内联当前主题与当前语言 + 永久 SWR 内存缓存），配合宿主复用缓存 iframe，实现本地与远程 SSH 下的极限秒开。
-  - 左侧全页视图（`global`）与 Agent 工具（`open_file_explorer`）由预热常驻的本地 stdio MCP 服务端提供。
+- **随 Antigravity 启动自动预热（统一 MCP App `aux_pane` + `global`）**：
+  - 通过 `"command": "node"` 直接启动（支持 Antigravity 内置 Node 运行时兜底，无额外 shell 启动开销）并配置 `open_file_explorer` 预注册（`"eager": true`），开启 Antigravity 即自动连接并后台常驻。
+  - MCP `initialize` 完成后立即探测工作区、预热 Git 状态并在内存中预烘焙首帧 SSR HTML（仅内联当前主题与语言，设置面板与预览 CSS 懒加载，永久 SWR 缓存），打开后由宿主 5 帧 LRU 机制常驻内存，切换标签页零重载。
 - **实时 Git 同步、分支切换与非 Git 目录优雅兼容**：
   - 基于 `.git` 元数据指纹（`HEAD`、当前 ref、`index`、`refs`、`.gitignore`）与零闪烁前台静默同步，终端执行 `git checkout / add / commit / reset / init` 或 Agent 改文件后，分支、变更计数、树徽章（`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`）、「变更」页与 `Diff` 视图自动实时更新。
   - 点击顶栏或左下角状态栏的分支胶囊即可搜索、切换本地/远程跟踪分支，或直接基于 `HEAD` 新建分支，内置未保存编辑保护与已开标签页自动刷新。
@@ -70,12 +70,12 @@ FileTree 是一个面向 Antigravity 的轻量级、零前端框架文件浏览�
   - 内置 **Markdown** 实时预览（含代码块语言标题条）、**CSV / TSV** 粘性表头表格视图、**图片画廊**（实时 `W × H px` 分辨率 + 棋盘格/浅底/深底切换）、二进制文件卡片、Git **变更** 标签页、行内 **Diff** 视图及可点击路径面包屑。
 - **完整文件管理与零指令上下文粘贴**：
   - 支持新建文件/文件夹、原地重命名（`F2`）、移动、副本、复制 `@相对路径` / 绝对路径、在 Antigravity 原生标签页打开（`↗`）、安全删除及 `Ctrl/Cmd+P` 全局文件名与内容搜索。
-  - **按次引用、选区悬浮小标与原生拖拽**：点击文件/文件夹引用按钮、右键选中代码，或点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可把路径/代码片段同步引用并自动复制 `@相对路径`（绝不发指令）；也支持直接将文件、标签页或面包屑拖入对话框。
+  - **按次引用胶囊、选区悬浮小标与原生拖拽**：基于 Antigravity 官方 `app.updateModelContext()` 接口，点击文件/文件夹引用按钮、右键选中代码，或点击代码选区右上角浮出的 **`📎 引用 L起–止`** 小标，即可**真正在 Gemini 对话输入框上方依次添加独立引用胶囊**（绝不发指令，并同步复制 `@相对路径`）；也支持直接将文件、标签页或面包屑拖入对话框。
 
 ## 环境要求
 
-- **仅支持 Antigravity Desktop App**（Linux 或 macOS）——FileTree 图形界面**只能在 Antigravity 桌面客户端（App）中使用**；纯终端 `agy` CLI 无法渲染图形界面，仅用于执行 `agy plugin install / validate / uninstall` 等安装管理命令。
-- Node.js 18+（`node`）与 `git`
+- **仅支持 Antigravity Desktop App**——FileTree 图形界面**只能在 Antigravity 桌面客户端（App）中使用**；纯终端 `agy` CLI 无法渲染图形界面，仅用于执行 `agy plugin install / validate / uninstall` 等安装管理命令。
+- Node.js 18+（`node`，或 Antigravity 内置 Node 运行时）与 `git`
 
 仓库已内置预构建产物，安装后开箱即用，无需执行 `npm install` 或手动编译。
 
@@ -116,7 +116,7 @@ agy plugin install ./FileTree
 
 ## 隐私与安全
 
-- 全部在本地运行（Sidecar 仅绑定 `127.0.0.1` 回环地址 + 本地 stdio MCP），无任何遥测或统计。可选的 GitHub Release 更新检测仅查询公开 `/releases/latest` 接口（6 小时本地缓存，不发送任何用户或本机信息），且可在设置面板随时关闭；点击右上角 **Upgrade** 后会在隔离暂存目录后台下载并校验安装包（完成前当前版本正常可用），校验通过后原子切换最新版并立即清除旧版本。
+- 全部在本地私有 stdio MCP 进程内运行（无开放网络端口），无任何遥测或统计。可选的 GitHub Release 更新检测仅查询公开 `/releases/latest` 接口（6 小时本地缓存，不发送任何用户或本机信息），且可在设置面板随时关闭；点击右上角 **Upgrade** 后会在隔离暂存目录后台下载并校验安装包（完成前当前版本正常可用），校验通过后原子切换最新版并立即清除旧版本。
 - 所有文件操作均校验工作区路径边界，拦截 NUL 字符与 `..` 路径穿越，禁止删除 `/` 或 `$HOME`，写入时保护符号链接不破坏原链接，采用原子写入与 `mtime` 磁盘冲突检测，并对二进制与大文件做安全截断保护。
 - 用户偏好以 `0600` 权限原子持久化在 Antigravity 分配的插件数据目录（`${PLUGIN_DATA}`）中。
 

@@ -6,36 +6,38 @@
     <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux_%7C_macOS-30343f?style=flat">
     <img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat&logo=node.js&logoColor=white">
     <img alt="Antigravity Desktop App Only" src="https://img.shields.io/badge/Antigravity-Desktop_App_Only-d97706?style=flat">
-    <img alt="Antigravity Sidecar + MCP" src="https://img.shields.io/badge/UI-Sidecar_%2B_MCP-2563eb?style=flat">
+    <img alt="Antigravity MCP App" src="https://img.shields.io/badge/UI-MCP_App-2563eb?style=flat">
     <img alt="release v1.2.1" src="https://img.shields.io/badge/release-v1.2.1-1683c7?style=flat">
     <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5b9d2f?style=flat">
   </p>
   <p>English · <a href="docs/README.zh-CN.md">简体中文</a></p>
-  <p><strong>Instant SSR Sidecar right pane</strong> · <strong>Git branch switcher</strong> · <strong>VS Code tabs</strong> · <strong>10 VS Code themes</strong></p>
+  <p><strong>Pre-warmed MCP App right pane</strong> · <strong>Real chat citation pills</strong> · <strong>Git branch switcher</strong> · <strong>VS Code tabs</strong></p>
 </div>
 
 FileTree is a lightweight, zero-framework file explorer plugin for Antigravity
-(persistent Sidecar + MCP App + Skill). Its right-hand auxiliary pane
-(`aux_pane`) runs as a persistent Sidecar with Frame-1 SSR and immutable
-browser-cached assets for instant opening even over Remote SSH, while the
-full-page sidebar (`global`) and agent tool run via MCP App. It provides
-authentic `.gitignore` dimming and italics, interactive Git branch switching
-(with clean non-Git folder handling), VS Code-style vector icons and tabs, 35+
-language syntax highlighting, immediate inline editing, delayed bilingual hover
-tooltips, chat citations, Git diff inspection, fast search, and full file
+(boot-pre-warmed MCP App + Skill). Both the right-hand auxiliary pane
+(`aux_pane`) and full-page sidebar (`global`) run over a single eager-loaded
+local stdio MCP server (`"command": "node"`) that starts when Antigravity
+launches, pre-bakes Frame-1 SSR HTML in memory, and uses Antigravity's official
+`app.updateModelContext()` API so citing files, folders, or selected code ranges
+renders real sequential pills directly above the Gemini chat composer. It
+provides authentic `.gitignore` dimming and italics, interactive Git branch
+switching (with clean non-Git folder handling), VS Code-style vector icons and
+tabs, 35+ language syntax highlighting, immediate inline editing, delayed
+bilingual hover tooltips, Git diff inspection, fast search, and full file
 management.
 
 > [!IMPORTANT]
-> **Antigravity Desktop App only.** FileTree's visual Sidecar &amp; MCP App interface can **only** be opened and used inside the **Antigravity Desktop App** (Linux / macOS). The terminal-based `agy` CLI **cannot** render FileTree's graphical UI and is only used for installing, validating, or uninstalling the plugin.
+> **Antigravity Desktop App only.** FileTree's visual MCP App interface can **only** be opened and used inside the **Antigravity Desktop App** (Linux / macOS / Windows). The terminal-based `agy` CLI **cannot** render FileTree's graphical UI and is only used for installing, validating, or uninstalling the plugin.
 
 ## Interface Preview
 
-> Real screenshots captured directly from the live FileTree Sidecar UI using generic placeholder demo files.
+> Real screenshots captured directly from the live FileTree UI using generic placeholder demo files.
 
 <p align="center">
   <img src="assets/preview-explorer.png" alt="FileTree right-pane explorer with live gitignore dimming, VS Code tabs, and syntax highlighting" width="880">
 </p>
-<p align="center"><sub>Right-hand Sidecar pane: live <code>.gitignore</code> dimming &amp; italics, Material folder badges, VS Code tabs, and immediate inline editing.</sub></p>
+<p align="center"><sub>Right-hand auxiliary pane: live <code>.gitignore</code> dimming &amp; italics, Material folder badges, VS Code tabs, and immediate inline editing.</sub></p>
 
 <p align="center">
   <img src="assets/preview-branch.png" alt="FileTree interactive Git branch switcher popover" width="880">
@@ -59,15 +61,14 @@ management.
 
 ## Highlights
 
-- **Instant right-pane Sidecar + full-page MCP App**:
-  - Right-hand `aux_pane` runs as a persistent Antigravity Sidecar
-    (`restart_policy: "always"` — auto-starts when Antigravity launches),
-    serving content-hashed immutable CSS/JS assets (`Cache-Control: immutable`)
-    plus a tiny Frame-1 SSR HTML shell (`~15 KiB`, forever stale-while-revalidate
-    cache, active-only theme &amp; locale) inside a cached hosted frame for
-    instant opening over local or Remote SSH.
-  - Left-hand `global` sidebar and programmatic agent tool (`open_file_explorer`)
-    run over the pre-warmed local stdio MCP App server.
+- **Boot-pre-warmed MCP App (`aux_pane` + `global`)**:
+  - Launches automatically at Antigravity startup directly via `"command": "node"`
+    (using Antigravity's bundled Node.js runtime fallback with zero shell wrapper
+    overhead) with `open_file_explorer` eagerly registered (`"eager": true`).
+  - Immediately warms workspace roots, Git status, and pre-baked Frame-1 SSR HTML
+    in RAM upon MCP `initialize` (active theme + active locale only, lazy-loaded
+    settings/preview CSS, forever stale-while-revalidate cache), keeping the
+    right-hand panel mounted across tab switches via Antigravity's LRU frame cache.
 - **Live Git synchronization, branch switching &amp; graceful non-Git workspace UI**:
   - `.git` metadata fingerprinting (`HEAD`, active ref, `index`, `refs`, `.gitignore`) paired with zero-flicker foreground sync keeps branches, changed counts, tree badges (`M`/`MM`/`A`/`AM`/`D`/`R`/`?`/`U`), `Changes`, and open `Diff` views automatically in sync with external terminal or agent Git commands.
   - Click the top-bar branch pill or bottom-left status-bar branch button to
@@ -131,17 +132,19 @@ management.
     Antigravity file tab (`↗`), safe delete (recursive confirmation showing
     child count), and `Ctrl/Cmd+P` fuzzy filename (`git ls-files`) + text
     content (`git grep -z`) search.
-  - **One-shot chat citations, floating selection chip &amp; native drag-and-drop**:
-    clicking the citation button on files/folders, right-clicking selected code,
-    or clicking the floating **`Cite Lstart–end`** chip at the top-right corner
-    of any code selection cites the path/range (never sending a command) and
-    copies `@relPath` + optional snippet to clipboard; files, tabs, and
-    breadcrumbs can also be dragged straight into chat.
+  - **One-shot visible chat composer pills, floating selection chip &amp; native drag-and-drop**:
+    powered by Antigravity's official `app.updateModelContext()` API — clicking
+    the citation button on files/folders, right-clicking selected code, or
+    clicking the floating **`Cite Lstart–end`** chip at the top-right corner of
+    any code selection attaches real sequential context pills directly above the
+    Gemini chat composer (never sending a command) and copies `@relPath` +
+    optional snippet to clipboard; files, tabs, and breadcrumbs can also be
+    dragged straight into chat.
 
 ## Requirements
 
-- **Antigravity Desktop App ONLY** on Linux or macOS — FileTree's graphical Sidecar and MCP App UI **only runs in the Antigravity Desktop App** (the terminal `agy` CLI cannot display the UI and is only used to run `agy plugin install / validate / uninstall`).
-- Node.js 18+ (`node`) and `git`
+- **Antigravity Desktop App ONLY** — FileTree's graphical MCP App UI **only runs in the Antigravity Desktop App** (the terminal `agy` CLI cannot display the UI and is only used to run `agy plugin install / validate / uninstall`).
+- Node.js 18+ (`node`, or Antigravity's bundled Node.js runtime) and `git`
 
 Pre-built bundles are included in the repository—no runtime `npm install` or
 build step is required after installation.
@@ -190,8 +193,8 @@ agy plugin install ./FileTree
 
 ## Privacy &amp; safety
 
-- Everything runs locally (loopback-only Sidecar bound to `127.0.0.1` + stdio
-  MCP server) with zero telemetry or analytics. The optional GitHub Release
+- Everything runs locally over a private stdio MCP server with zero open network
+  ports, zero telemetry, and zero analytics. The optional GitHub Release
   update check only queries the public `/releases/latest` endpoint (cached for
   6 hours, sending no personal or machine data) and can be disabled anytime in
   Settings; clicking the top-right **Upgrade** button downloads &amp; verifies

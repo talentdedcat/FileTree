@@ -200,7 +200,7 @@ const state = {
   visibleRows: [] as VisibleRow[],
   updateInfo: null as UpdateCheckResult | null,
   checkingUpdate: false,
-  upgradePhase: 'idle' as 'idle' | 'downloading' | 'installing' | 'switching' | 'ready_unsaved',
+  upgradePhase: 'idle' as 'idle' | 'downloading' | 'installing',
   upgradeTargetVersion: '',
 };
 
@@ -208,6 +208,7 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
 let settingsAssetsPromise: Promise<void> | null = null;
+let settingsToggleSeq = 0;
 let gitSyncInFlight = false;
 let lastGitSyncAt = 0;
 const GIT_SYNC_INTERVAL_MS = 3000;
@@ -220,7 +221,6 @@ let lastFlatFileClick: { rel: string; at: number } | null = null;
 let lastTabClick: { absPath: string; at: number } | null = null;
 let upgradePollTimer: ReturnType<typeof setTimeout> | null = null;
 const UPGRADE_POLL_MS = 450;
-const JUST_UPGRADED_STORAGE_KEY = 'ft_just_upgraded_version';
 
 function ensureSettingsAssetsLoaded(): Promise<void> {
   if (settingsAssetsPromise) return settingsAssetsPromise;
@@ -1053,9 +1053,6 @@ async function saveCurrentFile(force = false): Promise<boolean> {
     savedOk = true;
     showToast(t().toastSaved(file.name), 'ok');
     void refreshExpandedDirs(true);
-    if (state.upgradePhase === 'ready_unsaved' && !hasAnyUnsavedTab()) {
-      void activateUpgradedVersion(state.upgradeTargetVersion);
-    }
   } catch (err) {
     const e = err as Error & { code?: string };
     if (e.code === 'ECONFLICT') {
@@ -1120,7 +1117,15 @@ async function loadCurrentPreview(kind: 'markdown' | 'csv' | 'tsv'): Promise<voi
   state.loadingPreview = true;
   renderViewerPane();
   try {
-    const res = await callAction<{ html: string }>('render_preview', { kind, content });
+    const res = await callAction<{ html: string; css?: string }>('render_preview', { kind, content });
+    if (res.css && !document.getElementById('ft-preview-css')) {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'ft-preview-css';
+      const baseStyle = document.getElementById('ft-base-css') as HTMLStyleElement | null;
+      if (baseStyle?.nonce) styleEl.nonce = baseStyle.nonce;
+      styleEl.textContent = res.css;
+      document.head.appendChild(styleEl);
+    }
     if (state.openFile?.absPath !== file.absPath) return;
     state.previewHtml = res.html ?? '';
     if (activeTab && activeTab.absPath === file.absPath) {
@@ -2093,51 +2098,7 @@ async function checkForPluginUpdate(force = false): Promise<void> {
   }
 }
 
-async function activateUpgradedVersion(targetVersion: string): Promise<void> {
-  stopUpgradePolling();
-  state.upgradePhase = 'switching';
-  state.upgradeTargetVersion = targetVersion;
-  renderTopbarSafe();
-  if (state.settingsOpen) renderOverlay();
-
-  let oldPid: number | undefined;
-  let restartScheduled = false;
-  try {
-    const res = await callAction<{ pid?: number; restartScheduled?: boolean }>('restart_sidecar', {});
-    oldPid = res.pid;
-    restartScheduled = Boolean(res.restartScheduled);
-  } catch {
-    // Sidecar may already be restarting.
-  }
-
-  try {
-    sessionStorage.setItem(JUST_UPGRADED_STORAGE_KEY, targetVersion);
-  } catch {
-    // Ignore restricted storage.
-  }
-
-  // Wait briefly for the respawned Sidecar to answer with the newly installed version, then reload immediately.
-  const startedAt = Date.now();
-  const maxWaitMs = 8000;
-  while (Date.now() - startedAt < maxWaitMs) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 150));
-    try {
-      const info = await callAction<{ version?: string; pid?: number }>('version', {});
-      const elapsed = Date.now() - startedAt;
-      const versionMatches = !targetVersion || info.version === targetVersion;
-      const pidChanged = oldPid === undefined || info.pid !== oldPid;
-      if (versionMatches && (!restartScheduled || pidChanged || elapsed >= 1800)) {
-        break;
-      }
-    } catch {
-      // Expected transient connection error while Sidecar restarts.
-    }
-  }
-
-  window.location.reload();
-}
-
-function handleUpgradeStatusUpdate(status: UpgradeStatus, notifyIfReadyUnsaved = true): void {
+function handleUpgradeStatusUpdate(status: UpgradeStatus): void {
   if (status.phase === 'downloading' || status.phase === 'installing') {
     const prevPhase = state.upgradePhase;
     state.upgradePhase = status.phase;
@@ -2159,36 +2120,21 @@ function handleUpgradeStatusUpdate(status: UpgradeStatus, notifyIfReadyUnsaved =
   if (status.phase === 'ready') {
     const installedVer = status.installedVersion || status.targetVersion || state.upgradeTargetVersion;
     state.upgradeTargetVersion = installedVer;
-    if (activeTransport.mode === 'mcp') {
-      state.upgradePhase = 'idle';
-      state.updateInfo = {
-        status: 'up_to_date',
-        currentVersion: installedVer,
-        latestVersion: installedVer,
-        tagName: `v${installedVer}`,
-        releaseName: `v${installedVer}`,
-        releaseUrl: state.updateInfo?.releaseUrl || 'https://github.com/talentdedcat/FileTree/releases',
-        releaseNotes: '',
-        publishedAt: '',
-        checkedAt: Date.now(),
-      };
-      renderTopbarSafe();
-      if (state.settingsOpen) renderOverlay();
-      showToast(t().toastUpgradeReadyMcp(installedVer), 'ok', 4200);
-      return;
-    }
-
-    if (hasAnyUnsavedTab()) {
-      state.upgradePhase = 'ready_unsaved';
-      renderTopbarSafe();
-      if (state.settingsOpen) renderOverlay();
-      if (notifyIfReadyUnsaved) {
-        showToast(t().toastUpgradeReadyUnsaved(installedVer), 'ok', 4200);
-      }
-      return;
-    }
-
-    void activateUpgradedVersion(installedVer);
+    state.upgradePhase = 'idle';
+    state.updateInfo = {
+      status: 'up_to_date',
+      currentVersion: installedVer,
+      latestVersion: installedVer,
+      tagName: `v${installedVer}`,
+      releaseName: `v${installedVer}`,
+      releaseUrl: state.updateInfo?.releaseUrl || 'https://github.com/talentdedcat/FileTree/releases',
+      releaseNotes: '',
+      publishedAt: '',
+      checkedAt: Date.now(),
+    };
+    renderTopbarSafe();
+    if (state.settingsOpen) renderOverlay();
+    showToast(t().toastUpgradeReadyMcp(installedVer), 'ok', 4200);
     return;
   }
 
@@ -2209,7 +2155,7 @@ function handleUpgradeStatusUpdate(status: UpgradeStatus, notifyIfReadyUnsaved =
 async function pollUpgradeStatus(): Promise<void> {
   try {
     const status = await callAction<UpgradeStatus>('upgrade_status', {});
-    handleUpgradeStatusUpdate(status, true);
+    handleUpgradeStatusUpdate(status);
   } catch {
     // Transient network error during poll; retry briefly while active.
     if (state.upgradePhase === 'downloading' || state.upgradePhase === 'installing') {
@@ -2235,7 +2181,7 @@ async function startAutoUpgrade(): Promise<void> {
   }
   try {
     const status = await callAction<UpgradeStatus>('perform_upgrade', {});
-    handleUpgradeStatusUpdate(status, true);
+    handleUpgradeStatusUpdate(status);
   } catch (err) {
     stopUpgradePolling();
     state.upgradePhase = 'idle';
@@ -2257,17 +2203,9 @@ function renderAll(): void {
 function renderUpgradePill(): string {
   const msg = t();
   const ver = state.upgradeTargetVersion || state.updateInfo?.latestVersion || '';
-  if (state.upgradePhase === 'downloading' || state.upgradePhase === 'installing' || state.upgradePhase === 'switching') {
-    const label =
-      state.upgradePhase === 'switching'
-        ? msg.upgradingSwitchBtn
-        : state.upgradePhase === 'installing'
-          ? msg.upgradingInstallBtn
-          : msg.upgradingBtn;
+  if (state.upgradePhase === 'downloading' || state.upgradePhase === 'installing') {
+    const label = state.upgradePhase === 'installing' ? msg.upgradingInstallBtn : msg.upgradingBtn;
     return `<button class="upgrade-pill is-busy" disabled data-tip="${escapeHtml(msg.tipUpgradingPill(ver))}"><span class="upgrade-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span></button>`;
-  }
-  if (state.upgradePhase === 'ready_unsaved') {
-    return `<button class="upgrade-pill is-ready" data-action="switch-upgraded" data-tip="${escapeHtml(msg.tipSwitchReadyPill(ver))}">${ICONS.updateArrow}<span>${escapeHtml(msg.upgradeSwitchReadyBtn(ver))}</span></button>`;
   }
   const info = state.updateInfo;
   if (info?.status === 'update_available') {
@@ -3310,13 +3248,11 @@ function renderOverlay(): void {
             <button class="upd-btn" data-upd-act="check-now" ${state.checkingUpdate ? 'disabled' : ''}>${escapeHtml(state.checkingUpdate ? msg.updateChecking : msg.updateCheckNowBtn)}</button>
           </div>
           ${
-            state.upgradePhase === 'downloading' || state.upgradePhase === 'installing' || state.upgradePhase === 'switching'
-              ? `<button class="upd-btn primary" style="width:100%;justify-content:center" disabled><span class="upgrade-spinner" aria-hidden="true"></span> ${escapeHtml(state.upgradePhase === 'switching' ? msg.upgradingSwitchBtn : state.upgradePhase === 'installing' ? msg.upgradingInstallBtn : msg.upgradingBtn)}</button>`
-              : state.upgradePhase === 'ready_unsaved'
-                ? `<button class="upd-btn primary" style="width:100%;justify-content:center" data-upd-act="switch-upgraded">${ICONS.updateArrow} ${escapeHtml(msg.upgradeSwitchReadyBtn(state.upgradeTargetVersion))}</button>`
-                : state.updateInfo?.status === 'update_available'
-                  ? `<button class="upd-btn primary" style="width:100%;justify-content:center" data-upd-act="upgrade-now">${ICONS.updateArrow} ${escapeHtml(msg.upgradeNowToBtn(state.updateInfo.latestVersion))}</button>`
-                  : ''
+            state.upgradePhase === 'downloading' || state.upgradePhase === 'installing'
+              ? `<button class="upd-btn primary" style="width:100%;justify-content:center" disabled><span class="upgrade-spinner" aria-hidden="true"></span> ${escapeHtml(state.upgradePhase === 'installing' ? msg.upgradingInstallBtn : msg.upgradingBtn)}</button>`
+              : state.updateInfo?.status === 'update_available'
+                ? `<button class="upd-btn primary" style="width:100%;justify-content:center" data-upd-act="upgrade-now">${ICONS.updateArrow} ${escapeHtml(msg.upgradeNowToBtn(state.updateInfo.latestVersion))}</button>`
+                : ''
           }
           <div class="pop-row"><label><span>${escapeHtml(msg.updateAutoCheckLabel)}</span><input type="checkbox" data-pref-bool="autoCheckUpdates" ${p.autoCheckUpdates ? 'checked' : ''} /></label></div>
         </div>
@@ -3652,21 +3588,27 @@ function mountShell(): void {
     const act = btn.dataset.action;
     if (act === 'upgrade-now') {
       void startAutoUpgrade();
-    } else if (act === 'switch-upgraded') {
-      guardAllUnsaved(() => {
-        void activateUpgradedVersion(state.upgradeTargetVersion);
-      });
     } else if (act === 'parent-dir' && state.root) {
       const parent = state.root.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/';
       if (parent !== state.root) void switchRoot(parent);
     } else if (act === 'toggle-settings') {
-      state.settingsOpen = !state.settingsOpen;
-      state.branchOpen = false;
-      state.contextMenu = null;
-      if (state.settingsOpen) void ensureSettingsAssetsLoaded();
-      renderTopbar();
-      renderStatusbar();
-      renderOverlay();
+      const seq = ++settingsToggleSeq;
+      if (state.settingsOpen) {
+        state.settingsOpen = false;
+        renderTopbar();
+        renderStatusbar();
+        renderOverlay();
+      } else {
+        state.branchOpen = false;
+        state.contextMenu = null;
+        void ensureSettingsAssetsLoaded().then(() => {
+          if (seq !== settingsToggleSeq || state.branchOpen || state.modal) return;
+          state.settingsOpen = true;
+          renderTopbar();
+          renderStatusbar();
+          renderOverlay();
+        });
+      }
     } else if (act === 'toggle-branches') {
       toggleBranchPopover('top');
     } else if (act === 'open-changes') {
@@ -4252,12 +4194,6 @@ function mountShell(): void {
         void checkForPluginUpdate(true);
       } else if (updAct === 'upgrade-now') {
         void startAutoUpgrade();
-      } else if (updAct === 'switch-upgraded') {
-        state.settingsOpen = false;
-        renderOverlay();
-        guardAllUnsaved(() => {
-          void activateUpgradedVersion(state.upgradeTargetVersion);
-        });
       }
       return;
     }
@@ -4597,24 +4533,13 @@ export async function startFileTreeApp(transport: FileTreeTransport): Promise<vo
 
   await connectPromise;
 
-  // Show confirmation toast once immediately after switching into a newly upgraded version.
-  try {
-    const justUpgraded = sessionStorage.getItem(JUST_UPGRADED_STORAGE_KEY);
-    if (justUpgraded) {
-      sessionStorage.removeItem(JUST_UPGRADED_STORAGE_KEY);
-      showToast(t().toastUpgradeSwitched(justUpgraded), 'ok', 3600);
-    }
-  } catch {
-    // Ignore restricted storage.
-  }
-
   // Resume tracking any in-flight background upgrade if the pane was reopened mid-upgrade.
   setTimeout(() => {
     if (!state.bootstrapped) return;
     void callAction<UpgradeStatus>('upgrade_status', {})
       .then((st) => {
         if (st.phase === 'downloading' || st.phase === 'installing' || st.phase === 'ready') {
-          handleUpgradeStatusUpdate(st, false);
+          handleUpgradeStatusUpdate(st);
         }
       })
       .catch(() => {});

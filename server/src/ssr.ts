@@ -1,5 +1,5 @@
 /**
- * Shared SSR pre-hydration helpers for the FileTree MCP App and Sidecar backends.
+ * SSR pre-hydration helpers for the FileTree MCP App server.
  *
  * Specializes initial HTML with ONLY the user's active theme CSS, active locale,
  * active folder style SVGs, and compact warm bootstrap JSON so Frame 1 renders
@@ -13,12 +13,12 @@ export const THEME_CSS_PLACEHOLDER = '/*__FILETREE_THEME_CSS__*/';
 export const I18N_PLACEHOLDER = '/*__FILETREE_I18N__*/null';
 export const FOLDER_SVGS_PLACEHOLDER = '/*__FILETREE_FOLDER_SVGS__*/null';
 export const BOOT_PLACEHOLDER = '/*__FILETREE_BOOT__*/null';
-export const SIDECAR_SSR_PLACEHOLDER = '/*__FILETREE_SSR_JSON__*/null';
 
 export interface UiAssetsBundle {
   codeThemes: Record<string, string>;
   folderThemes: Record<string, string>;
   allThemesCss: string;
+  previewCss?: string;
   folderStyles: Record<string, [string, string]>;
   i18n: Record<'zh' | 'en', unknown>;
 }

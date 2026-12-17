@@ -236,8 +236,6 @@ export interface Messages {
   upgradeBtn: string;
   upgradingBtn: string;
   upgradingInstallBtn: string;
-  upgradingSwitchBtn: string;
-  upgradeSwitchReadyBtn: (ver: string) => string;
   upgradeNowToBtn: (ver: string) => string;
   updateSectionTitle: string;
   updateAutoCheckLabel: string;
@@ -251,13 +249,10 @@ export interface Messages {
   toastUpdateFound: (ver: string) => string;
   toastUpdateError: (err: string) => string;
   toastUpgradeStarted: (ver: string) => string;
-  toastUpgradeSwitched: (ver: string) => string;
-  toastUpgradeReadyUnsaved: (ver: string) => string;
   toastUpgradeReadyMcp: (ver: string) => string;
   toastUpgradeFailed: (err: string) => string;
   tipUpgradePill: (cur: string, next: string) => string;
   tipUpgradingPill: (ver: string) => string;
-  tipSwitchReadyPill: (ver: string) => string;
 }
 
 function fmt(tpl: string | undefined, ...args: Array<string | number>): string {
@@ -351,20 +346,16 @@ export function buildMessages(raw: RawLocale): Messages {
       return parts.join('\n');
     },
     tipBranchCreate: (name: string) => fmt(s.tipBranchCreate, name),
-    upgradeSwitchReadyBtn: (ver: string) => fmt(s.upgradeSwitchReadyBtn, ver),
     upgradeNowToBtn: (ver: string) => fmt(s.upgradeNowToBtn, ver),
     updateStatusAvail: (ver: string) => fmt(s.updateStatusAvail, ver),
     toastUpdateUpToDate: (ver: string) => fmt(s.toastUpdateUpToDate, ver),
     toastUpdateFound: (ver: string) => fmt(s.toastUpdateFound, ver),
     toastUpdateError: (err: string) => fmt(s.toastUpdateError, err),
     toastUpgradeStarted: (ver: string) => fmt(s.toastUpgradeStarted, ver),
-    toastUpgradeSwitched: (ver: string) => fmt(s.toastUpgradeSwitched, ver),
-    toastUpgradeReadyUnsaved: (ver: string) => fmt(s.toastUpgradeReadyUnsaved, ver),
     toastUpgradeReadyMcp: (ver: string) => fmt(s.toastUpgradeReadyMcp, ver),
     toastUpgradeFailed: (err: string) => fmt(s.toastUpgradeFailed, err),
     tipUpgradePill: (cur: string, next: string) => fmt(s.tipUpgradePill, cur, next),
     tipUpgradingPill: (ver: string) => fmt(s.tipUpgradingPill, ver),
-    tipSwitchReadyPill: (ver: string) => fmt(s.tipSwitchReadyPill, ver),
   });
 
   return out as unknown as Messages;

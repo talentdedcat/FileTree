@@ -35,16 +35,10 @@ const FALLBACK_VERSION = '1.2.1';
 const REQUIRED_RELEASE_FILES = [
   'plugin.json',
   'mcp_config.json',
-  'bin/filetree-server',
   'skills/filetree/SKILL.md',
   'server/dist/server.mjs',
   'ui/dist/app.html',
   'ui/dist/ui_assets.json',
-  'sidecars/explorer/main.mjs',
-  'sidecars/explorer/sidecar.json',
-  'sidecars/explorer/index.html',
-  'sidecars/explorer/app.js',
-  'sidecars/explorer/styles.css',
 ] as const;
 
 const DEFAULT_PLUGIN_ROOT = import.meta.url.startsWith('file://')
@@ -198,7 +192,6 @@ async function validateStagedRelease(stagedRoot: string, currentVersion: string)
     }
   }
 
-  await fs.chmod(path.join(stagedRoot, 'bin', 'filetree-server'), 0o755).catch(() => {});
   return stagedVersion;
 }
 

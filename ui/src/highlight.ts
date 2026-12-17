@@ -35,345 +35,98 @@ export interface LangSpec {
   specialMode?: 'json' | 'yaml' | 'html' | 'md' | 'diff' | 'plain';
 }
 
-const KW_JS = new Set([
-  'import', 'export', 'from', 'default', 'const', 'let', 'var', 'function', 'return', 'if', 'else',
-  'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'try', 'catch', 'finally', 'throw',
-  'async', 'await', 'class', 'extends', 'implements', 'interface', 'type', 'enum', 'new', 'this',
-  'super', 'typeof', 'instanceof', 'in', 'of', 'as', 'readonly', 'private', 'public', 'protected',
-  'static', 'declare', 'namespace', 'abstract', 'override', 'yield', 'delete', 'void',
-  'true', 'false', 'null', 'undefined', 'NaN', 'Infinity',
-]);
+const kw = (words: string): Set<string> => new Set(words.split(' '));
 
-const KW_PY = new Set([
-  'import', 'from', 'as', 'def', 'class', 'return', 'yield', 'if', 'elif', 'else', 'for', 'while',
-  'break', 'continue', 'pass', 'try', 'except', 'finally', 'raise', 'with', 'lambda', 'async',
-  'await', 'and', 'or', 'not', 'in', 'is', 'True', 'False', 'None', 'global', 'nonlocal', 'assert',
-  'del', 'match', 'case', 'type',
-]);
+const KW_JS = kw('import export from default const let var function return if else for while do switch case break continue try catch finally throw async await class extends implements interface type enum new this super typeof instanceof in of as readonly private public protected static declare namespace abstract override yield delete void true false null undefined NaN Infinity');
+const KW_PY = kw('import from as def class return yield if elif else for while break continue pass try except finally raise with lambda async await and or not in is True False None global nonlocal assert del match case type');
+const KW_C = kw('if else for while do switch case default break continue return goto struct enum union typedef sizeof const static extern inline volatile register restrict void int long short char float double bool unsigned signed auto class public private protected template typename namespace using virtual override final constexpr noexcept new delete this try catch throw operator friend explicit mutable true false nullptr NULL size_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t');
+const KW_RUST = kw('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while bool char str i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 Some None Ok Err');
+const KW_GO = kw('break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var true false nil iota string int int64 uint uint64 float64 bool byte rune error any');
+const KW_JVM = kw('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long native new package private protected public return short static super switch synchronized this throw throws try void volatile while record sealed var val fun object override companion data when is in as def trait match yield using namespace async await struct func let guard protocol extension true false null nil');
+const KW_HDL = kw('module endmodule input output inout wire reg logic bit byte int integer real time parameter localparam assign always always_ff always_comb always_latch begin end if else case casex casez endcase default for while repeat forever generate endgenerate genvar posedge negedge edge function endfunction task endtask typedef struct enum union packed interface endinterface modport package endpackage import export initial return signed unsigned automatic static local protected class endclass extends virtual property endproperty assert assume cover');
+const KW_VHDL = kw('library use entity is port generic in out inout buffer end architecture of begin signal variable constant type subtype process if then elsif else case when others for loop while generate component map downto to and or not xor nand nor return function procedure package body std_logic std_logic_vector unsigned signed integer');
+const KW_SH = kw('if then else elif fi for in do done while until case esac function return local export readonly declare set unset shift exec exit trap source true false echo printf cd pwd test proc foreach puts expr global upvar uplevel switch catch namespace FROM RUN CMD LABEL EXPOSE ENV ADD COPY ENTRYPOINT VOLUME WORKDIR ARG cmake_minimum_required project add_executable add_library target_link_libraries find_package endif endforeach');
+const KW_SQL = kw('select from where join inner left right outer full cross on group by order asc desc having limit offset insert into values update set delete create alter drop table index view trigger database schema primary key foreign references unique not null default and or in is like between exists case when then else end as distinct union all with recursive returning begin commit rollback transaction true false integer text varchar boolean timestamp');
+const KW_LUA = kw('and break do else elseif end false for function goto if in local nil not or repeat return then true until while');
+const KW_RUBY = kw('alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield require require_relative include extend attr_reader attr_accessor');
+const KW_PHP = kw('abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty enum extends final finally fn for foreach function global if implements include instanceof interface isset match namespace new or private protected public readonly require require_once return static switch throw trait try unset use var while yield true false null');
+const KW_HASKELL = kw('case class data default deriving do else forall foreign if import in infix infixl infixr instance let module newtype of qualified then type where True False Just Nothing');
+const KW_ELIXIR = kw('def defp defmodule defstruct defprotocol defimpl defmacro do end fn if unless else case cond with for try rescue catch after raise import alias require use when and or not in true false nil');
+const KW_JULIA = kw('function end struct mutable abstract primitive type module baremodule using import export if elseif else for while break continue try catch finally return let local global const do begin quote macro where in isa true false nothing');
+const KW_R = kw('if else repeat while function for in next break TRUE FALSE NULL Inf NaN NA library require return');
+const KW_PROTO = kw('syntax edition package import public weak option message enum service rpc returns stream oneof map reserved extensions extend repeated optional required bool string bytes int32 int64 uint32 uint64 sint32 sint64 fixed32 fixed64 float double true false');
+const KW_CSS = kw('important from to and or not only screen print all none auto inherit initial unset flex grid block inline relative absolute fixed sticky transparent currentColor solid dashed dotted');
+const KW_MATLAB = kw('function end if elseif else for parfor while switch case otherwise try catch break continue return global persistent classdef properties methods events true false');
+const KW_NIX = kw('let in with rec inherit if then else assert or true false null');
+const KW_PS = kw('function param begin process end if elseif else switch for foreach while do until break continue return try catch finally throw class enum using filter in true false null');
 
-const KW_C = new Set([
-  'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue', 'return',
-  'goto', 'struct', 'enum', 'union', 'typedef', 'sizeof', 'const', 'static', 'extern', 'inline',
-  'volatile', 'register', 'restrict', 'void', 'int', 'long', 'short', 'char', 'float', 'double',
-  'bool', 'unsigned', 'signed', 'auto', 'class', 'public', 'private', 'protected', 'template',
-  'typename', 'namespace', 'using', 'virtual', 'override', 'final', 'constexpr', 'noexcept',
-  'new', 'delete', 'this', 'try', 'catch', 'throw', 'operator', 'friend', 'explicit', 'mutable',
-  'true', 'false', 'nullptr', 'NULL', 'size_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t',
-  'int8_t', 'int16_t', 'int32_t', 'int64_t',
-]);
-
-const KW_RUST = new Set([
-  'as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern',
-  'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub',
-  'ref', 'return', 'self', 'Self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe',
-  'use', 'where', 'while', 'bool', 'char', 'str', 'i8', 'i16', 'i32', 'i64', 'i128', 'isize',
-  'u8', 'u16', 'u32', 'u64', 'u128', 'usize', 'f32', 'f64', 'Some', 'None', 'Ok', 'Err',
-]);
-
-const KW_GO = new Set([
-  'break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for',
-  'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return', 'select',
-  'struct', 'switch', 'type', 'var', 'true', 'false', 'nil', 'iota', 'string', 'int', 'int64',
-  'uint', 'uint64', 'float64', 'bool', 'byte', 'rune', 'error', 'any',
-]);
-
-const KW_JVM = new Set([
-  'abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const',
-  'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float',
-  'for', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'native', 'new',
-  'package', 'private', 'protected', 'public', 'return', 'short', 'static', 'super', 'switch',
-  'synchronized', 'this', 'throw', 'throws', 'try', 'void', 'volatile', 'while', 'record', 'sealed',
-  'var', 'val', 'fun', 'object', 'override', 'companion', 'data', 'when', 'is', 'in', 'as', 'def',
-  'trait', 'match', 'yield', 'using', 'namespace', 'async', 'await', 'struct', 'func', 'let',
-  'guard', 'protocol', 'extension', 'true', 'false', 'null', 'nil',
-]);
-
-const KW_HDL = new Set([
-  'module', 'endmodule', 'input', 'output', 'inout', 'wire', 'reg', 'logic', 'bit', 'byte', 'int',
-  'integer', 'real', 'time', 'parameter', 'localparam', 'assign', 'always', 'always_ff',
-  'always_comb', 'always_latch', 'begin', 'end', 'if', 'else', 'case', 'casex', 'casez', 'endcase',
-  'default', 'for', 'while', 'repeat', 'forever', 'generate', 'endgenerate', 'genvar', 'posedge',
-  'negedge', 'edge', 'function', 'endfunction', 'task', 'endtask', 'typedef', 'struct', 'enum',
-  'union', 'packed', 'interface', 'endinterface', 'modport', 'package', 'endpackage', 'import',
-  'export', 'initial', 'return', 'signed', 'unsigned', 'automatic', 'static', 'local', 'protected',
-  'class', 'endclass', 'extends', 'virtual', 'property', 'endproperty', 'assert', 'assume', 'cover',
-]);
-
-const KW_VHDL = new Set([
-  'library', 'use', 'entity', 'is', 'port', 'generic', 'in', 'out', 'inout', 'buffer', 'end',
-  'architecture', 'of', 'begin', 'signal', 'variable', 'constant', 'type', 'subtype', 'process',
-  'if', 'then', 'elsif', 'else', 'case', 'when', 'others', 'for', 'loop', 'while', 'generate',
-  'component', 'map', 'downto', 'to', 'and', 'or', 'not', 'xor', 'nand', 'nor', 'return', 'function',
-  'procedure', 'package', 'body', 'std_logic', 'std_logic_vector', 'unsigned', 'signed', 'integer',
-]);
-
-const KW_SH = new Set([
-  'if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac',
-  'function', 'return', 'local', 'export', 'readonly', 'declare', 'set', 'unset', 'shift', 'exec',
-  'exit', 'trap', 'source', 'true', 'false', 'echo', 'printf', 'cd', 'pwd', 'test',
-  'proc', 'foreach', 'puts', 'expr', 'global', 'upvar', 'uplevel', 'switch', 'catch', 'namespace',
-  'FROM', 'RUN', 'CMD', 'LABEL', 'EXPOSE', 'ENV', 'ADD', 'COPY', 'ENTRYPOINT', 'VOLUME', 'WORKDIR', 'ARG',
-  'cmake_minimum_required', 'project', 'add_executable', 'add_library', 'target_link_libraries', 'find_package', 'endif', 'endforeach',
-]);
-
-const KW_SQL = new Set([
-  'select', 'from', 'where', 'join', 'inner', 'left', 'right', 'outer', 'full', 'cross', 'on',
-  'group', 'by', 'order', 'asc', 'desc', 'having', 'limit', 'offset', 'insert', 'into', 'values',
-  'update', 'set', 'delete', 'create', 'alter', 'drop', 'table', 'index', 'view', 'trigger',
-  'database', 'schema', 'primary', 'key', 'foreign', 'references', 'unique', 'not', 'null',
-  'default', 'and', 'or', 'in', 'is', 'like', 'between', 'exists', 'case', 'when', 'then', 'else',
-  'end', 'as', 'distinct', 'union', 'all', 'with', 'recursive', 'returning', 'begin', 'commit',
-  'rollback', 'transaction', 'true', 'false', 'integer', 'text', 'varchar', 'boolean', 'timestamp',
-]);
-
-const KW_LUA = new Set([
-  'and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for', 'function', 'goto', 'if', 'in',
-  'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while',
-]);
-
-const KW_RUBY = new Set([
-  'alias', 'and', 'begin', 'break', 'case', 'class', 'def', 'defined?', 'do', 'else', 'elsif',
-  'end', 'ensure', 'false', 'for', 'if', 'in', 'module', 'next', 'nil', 'not', 'or', 'redo',
-  'rescue', 'retry', 'return', 'self', 'super', 'then', 'true', 'undef', 'unless', 'until', 'when',
-  'while', 'yield', 'require', 'require_relative', 'include', 'extend', 'attr_reader', 'attr_accessor',
-]);
-
-const KW_PHP = new Set([
-  'abstract', 'and', 'array', 'as', 'break', 'callable', 'case', 'catch', 'class', 'clone', 'const',
-  'continue', 'declare', 'default', 'do', 'echo', 'else', 'elseif', 'empty', 'enum', 'extends',
-  'final', 'finally', 'fn', 'for', 'foreach', 'function', 'global', 'if', 'implements', 'include',
-  'instanceof', 'interface', 'isset', 'match', 'namespace', 'new', 'or', 'private', 'protected',
-  'public', 'readonly', 'require', 'require_once', 'return', 'static', 'switch', 'throw', 'trait',
-  'try', 'unset', 'use', 'var', 'while', 'yield', 'true', 'false', 'null',
-]);
-
-const KW_HASKELL = new Set([
-  'case', 'class', 'data', 'default', 'deriving', 'do', 'else', 'forall', 'foreign', 'if', 'import',
-  'in', 'infix', 'infixl', 'infixr', 'instance', 'let', 'module', 'newtype', 'of', 'qualified',
-  'then', 'type', 'where', 'True', 'False', 'Just', 'Nothing',
-]);
-
-const KW_ELIXIR = new Set([
-  'def', 'defp', 'defmodule', 'defstruct', 'defprotocol', 'defimpl', 'defmacro', 'do', 'end', 'fn',
-  'if', 'unless', 'else', 'case', 'cond', 'with', 'for', 'try', 'rescue', 'catch', 'after', 'raise',
-  'import', 'alias', 'require', 'use', 'when', 'and', 'or', 'not', 'in', 'true', 'false', 'nil',
-]);
-
-const KW_JULIA = new Set([
-  'function', 'end', 'struct', 'mutable', 'abstract', 'primitive', 'type', 'module', 'baremodule',
-  'using', 'import', 'export', 'if', 'elseif', 'else', 'for', 'while', 'break', 'continue', 'try',
-  'catch', 'finally', 'return', 'let', 'local', 'global', 'const', 'do', 'begin', 'quote', 'macro',
-  'where', 'in', 'isa', 'true', 'false', 'nothing',
-]);
-
-const KW_R = new Set([
-  'if', 'else', 'repeat', 'while', 'function', 'for', 'in', 'next', 'break', 'TRUE', 'FALSE',
-  'NULL', 'Inf', 'NaN', 'NA', 'library', 'require', 'return',
-]);
-
-const KW_PROTO = new Set([
-  'syntax', 'edition', 'package', 'import', 'public', 'weak', 'option', 'message', 'enum', 'service',
-  'rpc', 'returns', 'stream', 'oneof', 'map', 'reserved', 'extensions', 'extend', 'repeated',
-  'optional', 'required', 'bool', 'string', 'bytes', 'int32', 'int64', 'uint32', 'uint64', 'sint32',
-  'sint64', 'fixed32', 'fixed64', 'float', 'double', 'true', 'false',
-]);
-
-const KW_CSS = new Set([
-  'important', 'from', 'to', 'and', 'or', 'not', 'only', 'screen', 'print', 'all', 'none', 'auto',
-  'inherit', 'initial', 'unset', 'flex', 'grid', 'block', 'inline', 'relative', 'absolute', 'fixed',
-  'sticky', 'transparent', 'currentColor', 'solid', 'dashed', 'dotted',
-]);
-
-const KW_MATLAB = new Set([
-  'function', 'end', 'if', 'elseif', 'else', 'for', 'parfor', 'while', 'switch', 'case', 'otherwise',
-  'try', 'catch', 'break', 'continue', 'return', 'global', 'persistent', 'classdef', 'properties',
-  'methods', 'events', 'true', 'false',
-]);
-
-const KW_NIX = new Set([
-  'let', 'in', 'with', 'rec', 'inherit', 'if', 'then', 'else', 'assert', 'or', 'true', 'false', 'null',
-]);
-
-const KW_PS = new Set([
-  'function', 'param', 'begin', 'process', 'end', 'if', 'elseif', 'else', 'switch', 'for', 'foreach',
-  'while', 'do', 'until', 'break', 'continue', 'return', 'try', 'catch', 'finally', 'throw', 'class',
-  'enum', 'using', 'filter', 'in', 'true', 'false', 'null',
-]);
+const C_BLK: Array<[string, string]> = [['/*', '*/']];
+const cSpec = (id: string, label: string, keywords?: Set<string>, singleQuotes = true, backtickStrings = false): LangSpec => ({
+  id, label, lineComments: ['//'], blockComments: C_BLK, singleQuotes, backtickStrings, keywords,
+});
+const hashSpec = (id: string, label: string, keywords?: Set<string>, extra: Partial<LangSpec> = {}): LangSpec => ({
+  id, label, lineComments: ['#'], singleQuotes: true, keywords, ...extra,
+});
 
 export function detectLangSpec(ext: string, name = ''): LangSpec {
   const lower = name.toLowerCase();
-  if (lower === 'makefile' || lower === 'gnumakefile' || ext === '.mk') {
-    return { id: 'makefile', label: 'Makefile', lineComments: ['#'], singleQuotes: true, keywords: KW_SH };
-  }
-  if (lower === 'dockerfile' || lower.startsWith('dockerfile.')) {
-    return { id: 'dockerfile', label: 'Dockerfile', lineComments: ['#'], singleQuotes: true, keywords: KW_SH };
-  }
-  if (lower === 'cmakelists.txt' || ext === '.cmake') {
-    return { id: 'cmake', label: 'CMake', lineComments: ['#'], blockComments: [['#[[', ']]']], keywords: KW_SH };
-  }
-  if (lower === '.gitignore' || lower === '.gitattributes' || lower === '.dockerignore' || lower === '.npmignore') {
-    return { id: 'ignore', label: 'Ignore', lineComments: ['#'] };
-  }
-  if (lower === '.env' || lower.startsWith('.env.')) {
-    return { id: 'dotenv', label: 'Env', lineComments: ['#'], singleQuotes: true };
-  }
+  if (lower === 'makefile' || lower === 'gnumakefile' || ext === '.mk') return hashSpec('makefile', 'Makefile', KW_SH);
+  if (lower === 'dockerfile' || lower.startsWith('dockerfile.')) return hashSpec('dockerfile', 'Dockerfile', KW_SH);
+  if (lower === 'cmakelists.txt' || ext === '.cmake') return hashSpec('cmake', 'CMake', KW_SH, { singleQuotes: false, blockComments: [['#[[', ']]']] });
+  if (lower === '.gitignore' || lower === '.gitattributes' || lower === '.dockerignore' || lower === '.npmignore') return { id: 'ignore', label: 'Ignore', lineComments: ['#'] };
+  if (lower === '.env' || lower.startsWith('.env.')) return hashSpec('dotenv', 'Env');
 
   switch (ext) {
-    case '.ts':
-    case '.mts':
-    case '.cts':
-      return { id: 'ts', label: 'TypeScript', lineComments: ['//'], blockComments: [['/*', '*/']], backtickStrings: true, singleQuotes: true, keywords: KW_JS };
-    case '.tsx':
-      return { id: 'tsx', label: 'TSX', lineComments: ['//'], blockComments: [['/*', '*/']], backtickStrings: true, singleQuotes: true, keywords: KW_JS };
-    case '.js':
-    case '.mjs':
-    case '.cjs':
-      return { id: 'js', label: 'JavaScript', lineComments: ['//'], blockComments: [['/*', '*/']], backtickStrings: true, singleQuotes: true, keywords: KW_JS };
-    case '.jsx':
-      return { id: 'jsx', label: 'JSX', lineComments: ['//'], blockComments: [['/*', '*/']], backtickStrings: true, singleQuotes: true, keywords: KW_JS };
-    case '.py':
-    case '.pyi':
-    case '.pyw':
-      return { id: 'py', label: 'Python', lineComments: ['#'], tripleDocQuotes: true, singleQuotes: true, keywords: KW_PY };
-    case '.rs':
-      return { id: 'rust', label: 'Rust', lineComments: ['//'], blockComments: [['/*', '*/']], keywords: KW_RUST };
-    case '.go':
-      return { id: 'go', label: 'Go', lineComments: ['//'], blockComments: [['/*', '*/']], backtickStrings: true, singleQuotes: true, keywords: KW_GO };
-    case '.c':
-    case '.h':
-      return { id: 'c', label: 'C', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_C };
-    case '.cpp':
-    case '.cc':
-    case '.cxx':
-    case '.hpp':
-    case '.hh':
-    case '.hxx':
-      return { id: 'cpp', label: 'C++', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_C };
-    case '.java':
-      return { id: 'java', label: 'Java', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_JVM };
-    case '.kt':
-    case '.kts':
-      return { id: 'kotlin', label: 'Kotlin', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_JVM };
-    case '.scala':
-    case '.sc':
-      return { id: 'scala', label: 'Scala', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_JVM };
-    case '.cs':
-      return { id: 'csharp', label: 'C#', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_JVM };
-    case '.swift':
-      return { id: 'swift', label: 'Swift', lineComments: ['//'], blockComments: [['/*', '*/']], keywords: KW_JVM };
-    case '.dart':
-      return { id: 'dart', label: 'Dart', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_JVM };
-    case '.v':
-    case '.vh':
-      return { id: 'verilog', label: 'Verilog', lineComments: ['//'], blockComments: [['/*', '*/']], keywords: KW_HDL };
-    case '.sv':
-    case '.svh':
-      return { id: 'systemverilog', label: 'SystemVerilog', lineComments: ['//'], blockComments: [['/*', '*/']], keywords: KW_HDL };
-    case '.vhd':
-    case '.vhdl':
-      return { id: 'vhdl', label: 'VHDL', lineComments: ['--'], blockComments: [['/*', '*/']], caseInsensitiveKw: true, keywords: KW_VHDL };
-    case '.tcl':
-    case '.sdc':
-    case '.upf':
-      return { id: 'tcl', label: ext === '.sdc' ? 'SDC' : 'Tcl', lineComments: ['#'], keywords: KW_SH };
-    case '.lib':
-    case '.lef':
-    case '.def':
-      return { id: 'eda', label: ext.slice(1).toUpperCase(), lineComments: ['#', '//'], blockComments: [['/*', '*/']] };
-    case '.sp':
-    case '.spi':
-    case '.cir':
-    case '.cdl':
-      return { id: 'spice', label: 'SPICE', lineComments: ['$'], starLineStartComment: true };
-    case '.sh':
-    case '.bash':
-    case '.zsh':
-    case '.fish':
-      return { id: 'shell', label: 'Shell', lineComments: ['#'], singleQuotes: true, backtickStrings: true, keywords: KW_SH };
-    case '.ps1':
-    case '.psm1':
-      return { id: 'powershell', label: 'PowerShell', lineComments: ['#'], blockComments: [['<#', '#>']], singleQuotes: true, caseInsensitiveKw: true, keywords: KW_PS };
-    case '.sql':
-      return { id: 'sql', label: 'SQL', lineComments: ['--'], blockComments: [['/*', '*/']], singleQuotes: true, caseInsensitiveKw: true, keywords: KW_SQL };
-    case '.lua':
-      return { id: 'lua', label: 'Lua', lineComments: ['--'], blockComments: [['--[[', ']]']], singleQuotes: true, keywords: KW_LUA };
-    case '.rb':
-    case '.rake':
-    case '.gemspec':
-      return { id: 'ruby', label: 'Ruby', lineComments: ['#'], blockComments: [['=begin', '=end']], singleQuotes: true, keywords: KW_RUBY };
-    case '.php':
-      return { id: 'php', label: 'PHP', lineComments: ['//', '#'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_PHP };
-    case '.pl':
-    case '.pm':
-      return { id: 'perl', label: 'Perl', lineComments: ['#'], singleQuotes: true, keywords: KW_SH };
-    case '.r':
-      return { id: 'r', label: 'R', lineComments: ['#'], singleQuotes: true, keywords: KW_R };
-    case '.jl':
-      return { id: 'julia', label: 'Julia', lineComments: ['#'], blockComments: [['#=', '=#']], tripleDocQuotes: true, keywords: KW_JULIA };
-    case '.hs':
-      return { id: 'haskell', label: 'Haskell', lineComments: ['--'], blockComments: [['{-', '-}']], keywords: KW_HASKELL };
-    case '.ex':
-    case '.exs':
-      return { id: 'elixir', label: 'Elixir', lineComments: ['#'], tripleDocQuotes: true, singleQuotes: true, keywords: KW_ELIXIR };
-    case '.erl':
-    case '.hrl':
-      return { id: 'erlang', label: 'Erlang', lineComments: ['%'], singleQuotes: true };
-    case '.tex':
-    case '.sty':
-    case '.bib':
-      return { id: 'latex', label: 'LaTeX', lineComments: ['%'] };
-    case '.m':
-      return { id: 'matlab', label: 'MATLAB', lineComments: ['%'], blockComments: [['%{', '%}']], singleQuotes: true, keywords: KW_MATLAB };
-    case '.nix':
-      return { id: 'nix', label: 'Nix', lineComments: ['#'], blockComments: [['/*', '*/']], keywords: KW_NIX };
-    case '.proto':
-      return { id: 'proto', label: 'Protobuf', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_PROTO };
-    case '.graphql':
-    case '.gql':
-      return { id: 'graphql', label: 'GraphQL', lineComments: ['#'] };
-    case '.lisp':
-    case '.cl':
-    case '.el':
-    case '.scm':
-    case '.clj':
-    case '.cljs':
-      return { id: 'lisp', label: 'Lisp/Clojure', lineComments: [';'] };
-    case '.s':
-    case '.asm':
-      return { id: 'asm', label: 'Assembly', lineComments: [';', '#', '//'], blockComments: [['/*', '*/']] };
-    case '.css':
-      return { id: 'css', label: 'CSS', lineComments: [], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_CSS };
-    case '.scss':
-    case '.less':
-      return { id: 'scss', label: ext === '.less' ? 'Less' : 'SCSS', lineComments: ['//'], blockComments: [['/*', '*/']], singleQuotes: true, keywords: KW_CSS };
-    case '.html':
-    case '.htm':
-    case '.xml':
-    case '.svg':
-    case '.vue':
-    case '.svelte':
-      return { id: 'html', label: ext.slice(1).toUpperCase(), lineComments: [], blockComments: [['<!--', '-->']], specialMode: 'html' };
-    case '.json':
-      return { id: 'json', label: 'JSON', lineComments: [], specialMode: 'json' };
-    case '.jsonc':
-      return { id: 'jsonc', label: 'JSONC', lineComments: ['//'], blockComments: [['/*', '*/']], specialMode: 'json' };
-    case '.yaml':
-    case '.yml':
-      return { id: 'yaml', label: 'YAML', lineComments: ['#'], specialMode: 'yaml' };
-    case '.toml':
-    case '.ini':
-    case '.cfg':
-    case '.conf':
-    case '.properties':
-      return { id: 'toml', label: ext.slice(1).toUpperCase(), lineComments: ['#', ';'], singleQuotes: true };
-    case '.md':
-    case '.mdx':
-      return { id: 'md', label: 'Markdown', lineComments: [], blockComments: [['<!--', '-->']], specialMode: 'md' };
-    case '.diff':
-    case '.patch':
-      return { id: 'diff', label: 'Diff', lineComments: [], specialMode: 'diff' };
-    default:
-      return { id: 'plain', label: ext ? ext.slice(1).toUpperCase() : 'Plain Text', lineComments: [], specialMode: 'plain' };
+    case '.ts': case '.mts': case '.cts': return cSpec('ts', 'TypeScript', KW_JS, true, true);
+    case '.tsx': return cSpec('tsx', 'TSX', KW_JS, true, true);
+    case '.js': case '.mjs': case '.cjs': return cSpec('js', 'JavaScript', KW_JS, true, true);
+    case '.jsx': return cSpec('jsx', 'JSX', KW_JS, true, true);
+    case '.py': case '.pyi': case '.pyw': return hashSpec('py', 'Python', KW_PY, { tripleDocQuotes: true });
+    case '.rs': return cSpec('rust', 'Rust', KW_RUST, false);
+    case '.go': return cSpec('go', 'Go', KW_GO, true, true);
+    case '.c': case '.h': return cSpec('c', 'C', KW_C);
+    case '.cpp': case '.cc': case '.cxx': case '.hpp': case '.hh': case '.hxx': return cSpec('cpp', 'C++', KW_C);
+    case '.java': return cSpec('java', 'Java', KW_JVM);
+    case '.kt': case '.kts': return cSpec('kotlin', 'Kotlin', KW_JVM);
+    case '.scala': case '.sc': return cSpec('scala', 'Scala', KW_JVM);
+    case '.cs': return cSpec('csharp', 'C#', KW_JVM);
+    case '.swift': return cSpec('swift', 'Swift', KW_JVM, false);
+    case '.dart': return cSpec('dart', 'Dart', KW_JVM);
+    case '.v': case '.vh': return cSpec('verilog', 'Verilog', KW_HDL, false);
+    case '.sv': case '.svh': return cSpec('systemverilog', 'SystemVerilog', KW_HDL, false);
+    case '.vhd': case '.vhdl': return { id: 'vhdl', label: 'VHDL', lineComments: ['--'], blockComments: C_BLK, caseInsensitiveKw: true, keywords: KW_VHDL };
+    case '.tcl': case '.sdc': case '.upf': return hashSpec('tcl', ext === '.sdc' ? 'SDC' : 'Tcl', KW_SH, { singleQuotes: false });
+    case '.lib': case '.lef': case '.def': return { id: 'eda', label: ext.slice(1).toUpperCase(), lineComments: ['#', '//'], blockComments: C_BLK };
+    case '.sp': case '.spi': case '.cir': case '.cdl': return { id: 'spice', label: 'SPICE', lineComments: ['$'], starLineStartComment: true };
+    case '.sh': case '.bash': case '.zsh': case '.fish': return hashSpec('shell', 'Shell', KW_SH, { backtickStrings: true });
+    case '.ps1': case '.psm1': return hashSpec('powershell', 'PowerShell', KW_PS, { blockComments: [['<#', '#>']], caseInsensitiveKw: true });
+    case '.sql': return { id: 'sql', label: 'SQL', lineComments: ['--'], blockComments: C_BLK, singleQuotes: true, caseInsensitiveKw: true, keywords: KW_SQL };
+    case '.lua': return { id: 'lua', label: 'Lua', lineComments: ['--'], blockComments: [['--[[', ']]']], singleQuotes: true, keywords: KW_LUA };
+    case '.rb': case '.rake': case '.gemspec': return hashSpec('ruby', 'Ruby', KW_RUBY, { blockComments: [['=begin', '=end']] });
+    case '.php': return { id: 'php', label: 'PHP', lineComments: ['//', '#'], blockComments: C_BLK, singleQuotes: true, keywords: KW_PHP };
+    case '.pl': case '.pm': return hashSpec('perl', 'Perl', KW_SH);
+    case '.r': return hashSpec('r', 'R', KW_R);
+    case '.jl': return hashSpec('julia', 'Julia', KW_JULIA, { singleQuotes: false, blockComments: [['#=', '=#']], tripleDocQuotes: true });
+    case '.hs': return { id: 'haskell', label: 'Haskell', lineComments: ['--'], blockComments: [['{-', '-}']], keywords: KW_HASKELL };
+    case '.ex': case '.exs': return hashSpec('elixir', 'Elixir', KW_ELIXIR, { tripleDocQuotes: true });
+    case '.erl': case '.hrl': return { id: 'erlang', label: 'Erlang', lineComments: ['%'], singleQuotes: true };
+    case '.tex': case '.sty': case '.bib': return { id: 'latex', label: 'LaTeX', lineComments: ['%'] };
+    case '.m': return { id: 'matlab', label: 'MATLAB', lineComments: ['%'], blockComments: [['%{', '%}']], singleQuotes: true, keywords: KW_MATLAB };
+    case '.nix': return hashSpec('nix', 'Nix', KW_NIX, { singleQuotes: false, blockComments: C_BLK });
+    case '.proto': return cSpec('proto', 'Protobuf', KW_PROTO);
+    case '.graphql': case '.gql': return { id: 'graphql', label: 'GraphQL', lineComments: ['#'] };
+    case '.lisp': case '.cl': case '.el': case '.scm': case '.clj': case '.cljs': return { id: 'lisp', label: 'Lisp/Clojure', lineComments: [';'] };
+    case '.s': case '.asm': return { id: 'asm', label: 'Assembly', lineComments: [';', '#', '//'], blockComments: C_BLK };
+    case '.css': return { id: 'css', label: 'CSS', lineComments: [], blockComments: C_BLK, singleQuotes: true, keywords: KW_CSS };
+    case '.scss': case '.less': return cSpec('scss', ext === '.less' ? 'Less' : 'SCSS', KW_CSS);
+    case '.html': case '.htm': case '.xml': case '.svg': case '.vue': case '.svelte': return { id: 'html', label: ext.slice(1).toUpperCase(), lineComments: [], blockComments: [['<!--', '-->']], specialMode: 'html' };
+    case '.json': return { id: 'json', label: 'JSON', lineComments: [], specialMode: 'json' };
+    case '.jsonc': return { id: 'jsonc', label: 'JSONC', lineComments: ['//'], blockComments: C_BLK, specialMode: 'json' };
+    case '.yaml': case '.yml': return { id: 'yaml', label: 'YAML', lineComments: ['#'], specialMode: 'yaml' };
+    case '.toml': case '.ini': case '.cfg': case '.conf': case '.properties': return { id: 'toml', label: ext.slice(1).toUpperCase(), lineComments: ['#', ';'], singleQuotes: true };
+    case '.md': case '.mdx': return { id: 'md', label: 'Markdown', lineComments: [], blockComments: [['<!--', '-->']], specialMode: 'md' };
+    case '.diff': case '.patch': return { id: 'diff', label: 'Diff', lineComments: [], specialMode: 'diff' };
+    default: return { id: 'plain', label: ext ? ext.slice(1).toUpperCase() : 'Plain Text', lineComments: [], specialMode: 'plain' };
   }
 }
 

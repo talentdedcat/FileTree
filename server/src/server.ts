@@ -61,7 +61,10 @@ const APP_URI = 'ui://filetree/app.html';
 const PANE_META = {
   ui: { resourceUri: APP_URI },
   'com.google.antigravity/ui': {
-    entrypoints: [{ type: 'global', title: 'FileTree' }],
+    entrypoints: [
+      { type: 'aux_pane', title: 'FileTree' },
+      { type: 'global', title: 'FileTree' },
+    ],
   },
 } as const;
 
@@ -115,11 +118,19 @@ export function createFileTreeServer(dataDir: string): McpServer {
   let cachedDefaultHtml: string | null = null;
   let cachedDefaultHtmlMtimeMs = 0;
   let cachedUiAssets: UiAssetsBundle | null = null;
+  let cachedServedHtml: {
+    htmlMtimeMs: number;
+    warmAt: number;
+    prefsKey: string;
+    freshHtml: string;
+    staleHtml: string;
+  } | null = null;
   const updateChecker = new UpdateChecker(dataDir, prefsStore, {
     onUpgradeInstalled: () => {
       cachedDefaultHtml = null;
       cachedDefaultHtmlMtimeMs = 0;
       cachedUiAssets = null;
+      cachedServedHtml = null;
       markWarmStale(true);
     },
   });
@@ -163,6 +174,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
         cachedDefaultHtmlMtimeMs = mtime;
         cachedDefaultHtml = null;
         cachedUiAssets = null;
+        cachedServedHtml = null;
         updateChecker.refreshCurrentVersionFromDisk();
       }
     } catch {
@@ -176,10 +188,54 @@ export function createFileTreeServer(dataDir: string): McpServer {
     return cachedUiAssets;
   }
 
+  function prefsCacheKey(prefs: UserPrefs): string {
+    return `${prefs.lang}|${prefs.codeTheme}|${prefs.folderTheme}|${prefs.folderStyle}`;
+  }
+
+  function renderSpecializedHtml(
+    templateHtml: string,
+    activePrefs: UserPrefs,
+    bootPayload: Record<string, unknown> | null,
+    bootStale: boolean,
+  ): string {
+    let html = templateHtml;
+    const assets = loadUiAssets();
+    if (assets) {
+      const active = selectActiveSsrAssets(assets, activePrefs);
+      if (html.includes(THEME_CSS_PLACEHOLDER)) {
+        html = html.replace(THEME_CSS_PLACEHOLDER, () => active.activeThemeCss);
+      }
+      if (html.includes(I18N_PLACEHOLDER)) {
+        html = html.replace(I18N_PLACEHOLDER, () => serializeInlineJson(active.i18n));
+      }
+      if (active.folderSvgs && html.includes(FOLDER_SVGS_PLACEHOLDER)) {
+        html = html.replace(FOLDER_SVGS_PLACEHOLDER, () => serializeInlineJson(active.folderSvgs));
+      }
+    }
+    if (bootPayload && html.includes(BOOT_PLACEHOLDER)) {
+      html = html.replace(BOOT_PLACEHOLDER, () => serializeInlineJson(compactBootstrapForSsr(bootPayload, bootStale)));
+    }
+    return html;
+  }
+
+  function prebakeServedHtmlFromWarm(): void {
+    if (process.env.FILETREE_APP_HTML || cachedDefaultHtml === null || !warmBootstrap) return;
+    const activePrefs = warmBootstrap.payload.prefs as UserPrefs | undefined;
+    if (!activePrefs) return;
+    cachedServedHtml = {
+      htmlMtimeMs: cachedDefaultHtmlMtimeMs,
+      warmAt: warmBootstrap.at,
+      prefsKey: prefsCacheKey(activePrefs),
+      freshHtml: renderSpecializedHtml(cachedDefaultHtml, activePrefs, warmBootstrap.payload, false),
+      staleHtml: renderSpecializedHtml(cachedDefaultHtml, activePrefs, warmBootstrap.payload, true),
+    };
+  }
+
   function markWarmStale(triggerRewarm = true): void {
     if (warmBootstrap) {
       warmBootstrap.at = 0;
     }
+    cachedServedHtml = null;
     inFlightBootstrap = null;
     if (triggerRewarm) {
       void computeBootstrap(undefined, false, true).catch(() => {});
@@ -195,14 +251,33 @@ export function createFileTreeServer(dataDir: string): McpServer {
     version: '1.2.1',
   });
 
+  // Re-evaluate host workspace roots as soon as Antigravity completes MCP initialize
+  // so boot-time pre-warming targets the actual active workspace immediately.
+  server.server.oninitialized = () => {
+    cachedClientRoot = { resolved: false, value: undefined };
+    void detectClientRootUri()
+      .then((clientRoot) => {
+        if (clientRoot && warmBootstrap?.root !== clientRoot) {
+          markWarmStale(true);
+        } else if (!warmBootstrap) {
+          void buildBootstrapPayload(undefined, false).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  };
+
   async function detectClientRootUri(): Promise<string | undefined> {
     if (cachedClientRoot.resolved) {
       return cachedClientRoot.value;
     }
-    // Skip roots/list immediately (0 ms) when the connected host does not advertise roots.
+    // Only lock in `resolved = true` once MCP initialize has completed; before handshake
+    // finishes, client capabilities are not yet populated.
+    const initialized = Boolean(server.server.getClientVersion());
     const clientCaps = server.server.getClientCapabilities();
     if (!clientCaps?.roots) {
-      cachedClientRoot = { resolved: true, value: undefined };
+      if (initialized) {
+        cachedClientRoot = { resolved: true, value: undefined };
+      }
       return undefined;
     }
     try {
@@ -220,7 +295,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
       cachedClientRoot = { resolved: true, value: resolved };
       return resolved;
     } catch {
-      cachedClientRoot = { resolved: true, value: undefined };
+      if (initialized) {
+        cachedClientRoot = { resolved: true, value: undefined };
+      }
       return undefined;
     }
   }
@@ -302,6 +379,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
           gitMetaSig,
           payload: { ...payload, kind: 'bootstrap' },
         };
+        prebakeServedHtmlFromWarm();
       }
       return payload;
     };
@@ -330,15 +408,59 @@ export function createFileTreeServer(dataDir: string): McpServer {
     async () => {
       refreshDiskBundlesIfUpgraded();
       const envHtmlPath = process.env.FILETREE_APP_HTML;
-      let html: string;
+
+      // Fast path (<0.1 ms): return RAM pre-baked specialized SSR HTML immediately when
+      // disk bundle, prefs, and .git metadata are unchanged (with forever stale-while-revalidate).
+      const warmPrefs = warmBootstrap?.payload.prefs as UserPrefs | undefined;
+      if (
+        !envHtmlPath &&
+        warmBootstrap &&
+        warmPrefs &&
+        cachedServedHtml &&
+        cachedServedHtml.htmlMtimeMs === cachedDefaultHtmlMtimeMs &&
+        cachedServedHtml.warmAt === warmBootstrap.at &&
+        cachedServedHtml.prefsKey === prefsCacheKey(warmPrefs)
+      ) {
+        const metaChanged = isWarmGitMetaStale();
+        if (!metaChanged) {
+          const age = Date.now() - warmBootstrap.at;
+          if (age < WARM_FRESH_TTL_MS) {
+            return {
+              contents: [
+                {
+                  uri: APP_URI,
+                  mimeType: RESOURCE_MIME_TYPE,
+                  text: cachedServedHtml.freshHtml,
+                  _meta: { ui: { prefersBorder: false } },
+                },
+              ],
+            };
+          }
+          if (!inFlightBootstrap) {
+            void computeBootstrap(undefined, false, true).catch(() => {});
+          }
+          return {
+            contents: [
+              {
+                uri: APP_URI,
+                mimeType: RESOURCE_MIME_TYPE,
+                text: cachedServedHtml.staleHtml,
+                _meta: { ui: { prefersBorder: false } },
+              },
+            ],
+          };
+        }
+      }
+
+      let templateHtml: string;
       if (!envHtmlPath && cachedDefaultHtml !== null) {
-        html = cachedDefaultHtml;
+        templateHtml = cachedDefaultHtml;
       } else {
         const htmlPath = envHtmlPath || DEFAULT_HTML_PATH;
         try {
-          html = await fs.readFile(htmlPath, 'utf8');
+          templateHtml = await fs.readFile(htmlPath, 'utf8');
           if (!envHtmlPath) {
-            cachedDefaultHtml = html;
+            cachedDefaultHtml = templateHtml;
             try {
               cachedDefaultHtmlMtimeMs = fsSync.statSync(htmlPath).mtimeMs;
             } catch {
@@ -346,7 +468,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
             }
           }
         } catch {
-          html =
+          templateHtml =
             '<!doctype html><html><body style="font-family:sans-serif;padding:16px">' +
             '<h3>FileTree UI bundle missing</h3><p>Run <code>npm run build</code> to generate ui/dist/app.html.</p>' +
             '</body></html>';
@@ -361,10 +483,12 @@ export function createFileTreeServer(dataDir: string): McpServer {
         const metaChanged = isWarmGitMetaStale();
         const age = Date.now() - warmBootstrap.at;
         if (metaChanged) {
-          const freshPromise = inFlightBootstrap ?? computeBootstrap(undefined, false, true);
+          // Always start a fresh scan when .git metadata changed; never reuse an
+          // in-flight bootstrap started under the previous HEAD/index state.
+          const freshPromise = computeBootstrap(undefined, false, true);
           const quick = await Promise.race([
             freshPromise.catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 250)),
           ]);
           if (quick) {
             bootPayload = quick;
@@ -394,23 +518,9 @@ export function createFileTreeServer(dataDir: string): McpServer {
       }
 
       const activePrefs: UserPrefs = (bootPayload?.prefs as UserPrefs | undefined) ?? (await prefsStore.load());
-      const assets = loadUiAssets();
-
-      if (assets) {
-        const active = selectActiveSsrAssets(assets, activePrefs);
-        if (html.includes(THEME_CSS_PLACEHOLDER)) {
-          html = html.replace(THEME_CSS_PLACEHOLDER, () => active.activeThemeCss);
-        }
-        if (html.includes(I18N_PLACEHOLDER)) {
-          html = html.replace(I18N_PLACEHOLDER, () => serializeInlineJson(active.i18n));
-        }
-        if (active.folderSvgs && html.includes(FOLDER_SVGS_PLACEHOLDER)) {
-          html = html.replace(FOLDER_SVGS_PLACEHOLDER, () => serializeInlineJson(active.folderSvgs));
-        }
-      }
-
-      if (bootPayload && html.includes(BOOT_PLACEHOLDER)) {
-        html = html.replace(BOOT_PLACEHOLDER, () => serializeInlineJson(compactBootstrapForSsr(bootPayload!, bootStale)));
+      const html = renderSpecializedHtml(templateHtml, activePrefs, bootPayload, bootStale);
+      if (!envHtmlPath && warmBootstrap && bootPayload === warmBootstrap.payload) {
+        prebakeServedHtmlFromWarm();
       }
 
       return {
@@ -918,6 +1028,8 @@ export function createFileTreeServer(dataDir: string): McpServer {
             patch.foldersFirst !== undefined;
           if (affectsListing) {
             markWarmStale(true);
+          } else {
+            prebakeServedHtmlFromWarm();
           }
         }
         return okResult('ok', { kind: 'prefs', prefs });
@@ -978,7 +1090,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
           kind === 'markdown'
             ? renderMarkdownPreview(content)
             : renderCsvTablePreview(content, kind === 'tsv');
-        return okResult('ok', { kind: 'preview_html', html });
+        return okResult('ok', { kind: 'preview_html', html, css: loadUiAssets()?.previewCss ?? '' });
       } catch (err) {
         return errResult(err);
       }

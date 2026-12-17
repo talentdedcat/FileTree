@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
-const LAUNCHER = path.join(PLUGIN_ROOT, 'bin', 'filetree-server');
+const SERVER_BUNDLE = path.join(PLUGIN_ROOT, 'server', 'dist', 'server.mjs');
 
 function git(cwd, args) {
   execFileSync('git', args, {
@@ -69,8 +69,8 @@ function makeTempFixtureRepo() {
 
 async function connectClient(dataDir) {
   const transport = new StdioClientTransport({
-    command: 'bash',
-    args: [LAUNCHER, '--data-dir', dataDir],
+    command: process.execPath,
+    args: [SERVER_BUNDLE, '--data-dir', dataDir],
     stderr: 'pipe',
   });
   const client = new Client({ name: 'filetree-test-client', version: '1.0.0' });
@@ -88,16 +88,22 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  // 1. Verify tools & _meta entrypoints (MCP global sidebar; aux_pane is served by the instant Sidecar) + UI resource
+  // 0. Verify boot-time eager MCP config (direct node launch, zero bash wrapper, no duplicate Sidecar)
+  const mcpCfg = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'mcp_config.json'), 'utf8'));
+  assert.equal(mcpCfg.mcpServers?.explorer?.command, 'node', 'mcp_config must invoke node directly for bundled runtime fallback');
+  assert.equal(mcpCfg.mcpServers?.explorer?.tools?.open_file_explorer?.eager, true, 'open_file_explorer must be eager-loaded on Antigravity launch');
+  assert.equal(fs.existsSync(path.join(PLUGIN_ROOT, 'sidecars')), false, 'superseded sidecars directory must not exist');
+
+  // 1. Verify tools & _meta entrypoints (aux_pane + global MCP App) + UI resource
   const { tools } = await client.listTools();
   const openTool = tools.find((x) => x.name === 'open_file_explorer');
   assert.ok(openTool, 'open_file_explorer tool must be registered');
   assert.equal(openTool._meta?.ui?.resourceUri, 'ui://filetree/app.html');
   const entrypoints = openTool._meta?.['com.google.antigravity/ui']?.entrypoints;
-  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 1);
+  assert.ok(Array.isArray(entrypoints) && entrypoints.length === 2);
   assert.deepEqual(
     entrypoints.map((e) => e.type),
-    ['global'],
+    ['aux_pane', 'global'],
   );
 
   const appTools = tools.filter((x) => x.name.startsWith('app_'));
@@ -106,11 +112,14 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(appTools.some((x) => x.name === 'app_git_checkout'), 'app_git_checkout must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_git_sync'), 'app_git_sync must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_check_update'), 'app_check_update must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_perform_upgrade'), 'app_perform_upgrade must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_upgrade_status'), 'app_upgrade_status must be registered');
+  assert.ok(appTools.some((x) => x.name === 'app_version'), 'app_version must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_ui_assets'), 'app_ui_assets must be registered');
   assert.ok(appTools.some((x) => x.name === 'app_render_preview'), 'app_render_preview must be registered');
   assert.equal(appTools.some((x) => x.name === 'app_prepare_download_link'), false, 'LocalForward download link tool must not be registered');
   assert.equal(appTools.some((x) => x.name === 'app_download_entry'), false, 'download tool must not be registered');
-  assert.ok(appTools.length >= 11, 'expected all app-only tools');
+  assert.ok(appTools.length >= 14, 'expected all app-only tools');
   for (const tool of appTools) {
     assert.deepEqual(tool._meta?.ui?.visibility, ['app'], `${tool.name} must be app-only`);
   }
@@ -124,9 +133,11 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(diskHtml.includes('window.__FILETREE_BOOT__=/*__FILETREE_BOOT__*/null;'), 'disk app.html must keep clean SSR placeholder');
   assert.ok(diskHtml.includes('window.__FILETREE_I18N__=/*__FILETREE_I18N__*/null;'), 'disk app.html must keep clean i18n placeholder');
   assert.ok(diskHtml.includes('/*__FILETREE_THEME_CSS__*/'), 'disk app.html must keep clean active-theme CSS slot');
+  assert.equal(diskHtml.includes('.md-preview{'), false, 'lazy preview CSS must be omitted from initial app.html');
+  assert.equal(diskHtml.includes('.theme-grid{'), false, 'lazy settings popover CSS must be omitted from initial app.html');
   assert.ok(
-    Buffer.byteLength(diskHtml, 'utf8') < 210 * 1024,
-    `UI HTML shell on disk should stay ultra-light (<210 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+    Buffer.byteLength(diskHtml, 'utf8') < 195 * 1024,
+    `UI HTML shell on disk should stay slim (<195 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
   );
 
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
@@ -139,7 +150,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(html.includes('Switch Git Branch'), false, 'zh-specialized HTML must omit unused English strings');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 235 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay ultra-light (<235 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
+  assert.ok(Buffer.byteLength(html, 'utf8') < 215 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay slim (<215 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   const bootRes = await client.callTool({ name: 'open_file_explorer', arguments: { root: repoDir } });
@@ -226,9 +237,14 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.ok(diffRes.structuredContent.diff.includes('+Modified line.'));
   assert.ok(diffRes.structuredContent.diffHtml.includes('diff-add'), 'app_git_diff must return pre-rendered diffHtml');
 
-  // Verify lazy UI assets and server-side Markdown/CSV preview tools
+  // Verify lazy UI assets (including Settings popover CSS) and server-side Markdown/CSV preview tools
   const settingsAssets = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'settings' } });
   assert.ok(settingsAssets.structuredContent.allThemesCss.includes('data-code-theme=tokyo'));
+  assert.ok(
+    settingsAssets.structuredContent.allThemesCss.includes('.popover{') &&
+      settingsAssets.structuredContent.allThemesCss.includes('.theme-grid'),
+    'lazy settings bundle must carry settings popover CSS',
+  );
   assert.ok(settingsAssets.structuredContent.folderStyles.catppuccin?.length === 2);
 
   const enAsset = await client.callTool({ name: 'app_ui_assets', arguments: { kind: 'lang', lang: 'en' } });
@@ -240,12 +256,14 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
     arguments: { kind: 'markdown', content: '# Title\n```python\ndef f(): return 1\n```' },
   });
   assert.ok(mdRender.structuredContent.html.includes('md-preview') && mdRender.structuredContent.html.includes('tok-kw'));
+  assert.ok(mdRender.structuredContent.css.includes('.md-preview{'), 'app_render_preview must return lazy preview CSS');
 
   const csvRender = await client.callTool({
     name: 'app_render_preview',
     arguments: { kind: 'csv', content: 'a,b\n1,2\n' },
   });
   assert.ok(csvRender.structuredContent.html.includes('csv-table'));
+  assert.ok(csvRender.structuredContent.css.includes('.csv-table{'), 'app_render_preview must include CSV table CSS');
 
   // Fast-path file read skipping git check-ignore when caller passes knownIgnored: false
   const fastRead = await client.callTool({
@@ -609,159 +627,98 @@ test('Multi-language stateful comment/docstring highlighter and VS Code SVG icon
   assert.ok(symIcon.includes('sym-dot') && symIcon.includes('data-tip="符号链接'));
 });
 
-test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', async (t) => {
+test('MCP server live Git sync, RAM pre-baked SSR invalidation, and external git transitions', async (t) => {
   const { base, repoDir, dataDir } = makeTempFixtureRepo();
-  t.after(() => {
+  const { client, transport } = await connectClient(dataDir);
+
+  t.after(async () => {
+    await client.close().catch(() => {});
+    await transport.close().catch(() => {});
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  // 1. Verify Sidecar manifest & built artifacts on disk
-  const sidecarDir = path.join(PLUGIN_ROOT, 'sidecars', 'explorer');
-  const manifest = JSON.parse(fs.readFileSync(path.join(sidecarDir, 'sidecar.json'), 'utf8'));
-  assert.equal(manifest.restart_policy, 'always', 'Sidecar must auto-start on Antigravity launch');
-  assert.equal(manifest.has_web_ui, true);
-  assert.equal(manifest.ui_config?.views?.[0]?.entrypoint, 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
-  assert.equal(manifest.ui_config?.views?.[0]?.path, '/');
-
-  const mainBytes = fs.statSync(path.join(sidecarDir, 'main.mjs')).size;
-  assert.ok(mainBytes > 10 * 1024 && mainBytes < 90 * 1024, `Sidecar main.mjs should stay compact (<90 KiB), got ${(mainBytes / 1024).toFixed(1)} KiB`);
-
-  const templateHtml = fs.readFileSync(path.join(sidecarDir, 'index.html'), 'utf8');
-  assert.ok(templateHtml.includes('<script src="/preload.js"></script>'), 'Sidecar index.html must load /preload.js');
-  assert.match(templateHtml, /href="\/styles\.[0-9a-f]{8}\.css"/, 'Sidecar CSS must use content-hashed immutable path');
-  assert.match(templateHtml, /src="\/app\.[0-9a-f]{8}\.js"/, 'Sidecar JS must use content-hashed immutable path');
-  assert.ok(templateHtml.includes('<script type="application/json" id="ft-ssr-data">/*__FILETREE_SSR_JSON__*/null</script>'), 'Sidecar SSR slot must use CSP-safe application/json script');
-  assert.ok(!templateHtml.includes('type="module"'), 'Sidecar UI must use classic IIFE');
-
-  // 2. Exercise pure Sidecar core handlers & Frame-1 SSR HTML renderer directly
-  const { build } = await import('esbuild');
-  const coreBundle = await build({
-    entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'sidecar_core.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: ['node20'],
-    write: false,
-  });
-  const coreMod = await import('data:text/javascript;base64,' + Buffer.from(coreBundle.outputFiles[0].text).toString('base64'));
-  const core = coreMod.createSidecarCore(dataDir, {
-    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
-  });
-
-  const switched = await core.handlers.switch_root({ root: repoDir });
-  assert.equal(switched.kind, 'root_state');
-  assert.equal(switched.listing.git.isRepo, true);
-
-  // Warm bootstrap should return from memory in <5 ms
-  const tBoot0 = performance.now();
-  const warmBoot = await core.handlers.bootstrap({});
-  const warmBootMs = performance.now() - tBoot0;
-  assert.equal(warmBoot.kind, 'bootstrap');
-  assert.ok(warmBootMs < 50, `Sidecar warm bootstrap should be sub-millisecond, got ${warmBootMs.toFixed(1)}ms`);
-
-  // Frame-1 SSR HTML should be tiny (<35 KiB) with valid JSON + active-only theme & locale
+  // Switch active workspace root and measure RAM pre-baked resources/read hit
+  await client.callTool({ name: 'app_switch_root', arguments: { root: repoDir } });
   const tSsr0 = performance.now();
-  const ssrHtml = await core.renderIndexHtml(templateHtml);
+  const ssrRes = await client.readResource({ uri: 'ui://filetree/app.html' });
   const ssrMs = performance.now() - tSsr0;
-  const ssrBytes = Buffer.byteLength(ssrHtml, 'utf8');
-  assert.ok(ssrBytes < 35 * 1024, `Sidecar SSR HTML should stay tiny (<35 KiB), got ${(ssrBytes / 1024).toFixed(1)} KiB`);
-  assert.equal(ssrHtml.includes('Switch Git Branch'), false, 'zh SSR HTML must omit English strings');
+  const ssrHtml = ssrRes.contents[0]?.text ?? '';
+  assert.ok(ssrHtml.includes('window.__FILETREE_BOOT__={"kind":"bootstrap"'), 'SSR must inline warm bootstrap payload');
 
-  const jsonMatch = ssrHtml.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
-  assert.ok(jsonMatch, 'SSR HTML must embed parseable ft-ssr-data JSON');
-  const ssrData = JSON.parse(jsonMatch[1]);
-  assert.equal(ssrData.i18n.lang, 'zh');
-  assert.equal(ssrData.boot.kind, 'bootstrap');
-  assert.equal(ssrData.boot.root, repoDir);
-  assert.equal(ssrData.boot.listing.entries[0].absPath, undefined, 'SSR bootstrap must strip redundant absPath');
-
-  // Switch prefs to English + Tokyo theme and verify SSR immediately reflects both
-  await core.handlers.save_prefs({ lang: 'en', codeTheme: 'tokyo', folderStyle: 'catppuccin' });
-  const enSsrHtml = await core.renderIndexHtml(templateHtml);
+  // Switch prefs to English + Tokyo theme + Catppuccin folders and verify pre-baked SSR updates immediately
+  await client.callTool({
+    name: 'app_save_prefs',
+    arguments: { lang: 'en', codeTheme: 'tokyo', folderStyle: 'catppuccin' },
+  });
+  const enSsrRes = await client.readResource({ uri: 'ui://filetree/app.html' });
+  const enSsrHtml = enSsrRes.contents[0]?.text ?? '';
   assert.ok(enSsrHtml.includes('data-code-theme=tokyo'), 'SSR HTML must inline active Tokyo theme CSS');
-  const enMatch = enSsrHtml.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
-  const enSsr = JSON.parse(enMatch[1]);
-  assert.equal(enSsr.i18n.lang, 'en');
-  assert.ok(enSsr.folderSvgs.catppuccin?.length === 2, 'SSR must inline active non-default folder style');
+  assert.ok(enSsrHtml.includes('window.__FILETREE_I18N__={"lang":"en"'), 'SSR HTML must immediately reflect language switch');
+  assert.ok(enSsrHtml.includes('window.__FILETREE_FOLDER_SVGS__={"catppuccin"'), 'SSR must inline active non-default folder style');
 
-  // String query-param coercion (mirrors HTTP GET /api/list_dir & /api/read_file)
-  const hiddenDir = await core.handlers.list_dir({ root: repoDir, relPath: '', ignoreMode: 'hide', showHidden: 'true' });
-  assert.equal(hiddenDir.listing.entries.some((e) => e.name === 'debug.log'), false);
-  const fastRead = await core.handlers.read_file({ root: repoDir, relPath: 'README.md', knownIgnored: 'false' });
-  assert.equal(fastRead.file.ignored, false);
-
-  // Git diff + branches + checkout + non-Git directory + previews + ui_assets
-  const diffOut = await core.handlers.git_diff({ root: repoDir, relPath: 'README.md' });
-  assert.equal(diffOut.hasDiff, true);
-  assert.ok(diffOut.diffHtml.includes('diff-add'));
-
-  const branches = await core.handlers.git_branches({ root: repoDir });
-  assert.equal(branches.isRepo, true);
-  const orig = branches.current;
-  const createdBr = await core.handlers.git_checkout({ root: repoDir, branch: 'feat/sidecar-test', create: true });
-  assert.equal(createdBr.branch, 'feat/sidecar-test');
-  await core.handlers.git_checkout({ root: repoDir, branch: orig, kind: 'local' });
-
-  const nonGitDir = path.join(base, 'sidecar-plain');
-  fs.mkdirSync(nonGitDir, { recursive: true });
-  const nonGitBr = await core.handlers.git_branches({ root: nonGitDir });
-  assert.equal(nonGitBr.isRepo, false);
-  await assert.rejects(() => core.handlers.git_checkout({ root: nonGitDir, branch: 'main' }), { code: 'ENOTREPO' });
-
-  const settingsAssets = await core.handlers.ui_assets({ kind: 'settings' });
-  assert.ok(settingsAssets.allThemesCss.includes('data-code-theme=tokyo'));
-  const mdPreview = await core.handlers.render_preview({ kind: 'markdown', content: '# Sidecar\n`ok`' });
-  assert.ok(mdPreview.html.includes('md-preview'));
-
-  // 3. Real-time Git sync verification (external git commands, nested untracked files, AM badge, subdir scope, git init)
-  await core.handlers.switch_root({ root: repoDir });
-  const sync1 = await core.handlers.git_sync({ root: repoDir });
+  // Real-time Git sync verification
+  const sync1 = (await client.callTool({ name: 'app_git_sync', arguments: { root: repoDir } })).structuredContent;
   assert.equal(sync1.changed, true);
   assert.ok(sync1.fingerprint && sync1.fingerprint !== 'non-git');
 
-  // Unchanged repo returns changed:false without resending files list
-  const syncSame = await core.handlers.git_sync({ root: repoDir, prevFingerprint: sync1.fingerprint });
+  const orig = sync1.git.branch;
+  const syncSame = (
+    await client.callTool({ name: 'app_git_sync', arguments: { root: repoDir, prevFingerprint: sync1.fingerprint } })
+  ).structuredContent;
   assert.equal(syncSame.changed, false);
   assert.equal(syncSame.files, undefined);
 
   // External `git checkout -b` must immediately invalidate SSR & repoCache (zero 20s TTL lag)
   git(repoDir, ['checkout', '-q', '-b', 'external-live-branch']);
-  const syncBranch = await core.handlers.git_sync({ root: repoDir, prevFingerprint: sync1.fingerprint });
+  const syncBranch = (
+    await client.callTool({ name: 'app_git_sync', arguments: { root: repoDir, prevFingerprint: sync1.fingerprint } })
+  ).structuredContent;
   assert.equal(syncBranch.changed, true);
   assert.equal(syncBranch.git.branch, 'external-live-branch');
 
   // Switch back cleanly and test SSR immediate detection of external HEAD change
-  await core.handlers.bootstrap({});
+  await client.callTool({ name: 'app_bootstrap', arguments: {} });
   git(repoDir, ['checkout', '-q', orig]);
-  const ssrAfterExternalCheckout = await core.renderIndexHtml(templateHtml);
-  const ssrAfterMatch = ssrAfterExternalCheckout.match(/<script type="application\/json" id="ft-ssr-data">([\s\S]*?)<\/script>/);
-  const ssrAfterData = JSON.parse(ssrAfterMatch[1]);
-  assert.equal(ssrAfterData.boot.listing.git.branch, orig, 'SSR Frame-1 HTML must immediately reflect external git checkout');
+  const ssrAfterCheckout = (await client.readResource({ uri: 'ui://filetree/app.html' })).contents[0]?.text ?? '';
+  assert.ok(
+    ssrAfterCheckout.includes(`"branch":"${orig}"`),
+    'SSR Frame-1 HTML must immediately reflect external git checkout',
+  );
 
   // Nested untracked file inside brand-new directory must appear individually with `?` badge (-uall)
   fs.mkdirSync(path.join(repoDir, 'brand_new_dir'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'brand_new_dir', 'nested.ts'), 'export const v = 1;\n', 'utf8');
-  const syncUntracked = await core.handlers.git_sync({ root: repoDir, prevFingerprint: syncBranch.fingerprint });
+  const syncUntracked = (
+    await client.callTool({ name: 'app_git_sync', arguments: { root: repoDir, prevFingerprint: syncBranch.fingerprint } })
+  ).structuredContent;
   assert.equal(syncUntracked.changed, true);
   assert.ok(
     syncUntracked.files.some((f) => f.relPath === 'brand_new_dir/nested.ts' && f.status.code === '?'),
     'untracked file inside new folder must be individually reported',
   );
-  const newDirListing = await core.handlers.list_dir({ root: repoDir, relPath: 'brand_new_dir' });
+  const newDirListing = (
+    await client.callTool({ name: 'app_list_dir', arguments: { root: repoDir, relPath: 'brand_new_dir' } })
+  ).structuredContent;
   assert.equal(newDirListing.listing.entries.find((e) => e.name === 'nested.ts')?.gitStatus?.code, '?');
 
   // Staged new file + subsequent unstaged edit must report exact AM badge
   fs.writeFileSync(path.join(repoDir, 'staged_edit.txt'), 'v1\n', 'utf8');
   git(repoDir, ['add', 'staged_edit.txt']);
   fs.writeFileSync(path.join(repoDir, 'staged_edit.txt'), 'v2\n', 'utf8');
-  const syncAm = await core.handlers.git_sync({ root: repoDir, prevFingerprint: syncUntracked.fingerprint });
+  const syncAm = (
+    await client.callTool({ name: 'app_git_sync', arguments: { root: repoDir, prevFingerprint: syncUntracked.fingerprint } })
+  ).structuredContent;
   assert.equal(syncAm.changed, true);
   assert.equal(syncAm.files.find((f) => f.relPath === 'staged_edit.txt')?.status.code, 'AM');
 
   // Subdirectory workspace must scope git.changedCount to match git_changed.files.length
   const subDirPath = path.join(repoDir, 'sub');
-  const subRootList = await core.handlers.list_dir({ root: subDirPath, relPath: '', forceGitRefresh: true });
-  const subChanged = await core.handlers.git_changed({ root: subDirPath, forceRefresh: true });
+  const subRootList = (
+    await client.callTool({ name: 'app_list_dir', arguments: { root: subDirPath, relPath: '', forceGitRefresh: true } })
+  ).structuredContent;
+  const subChanged = (
+    await client.callTool({ name: 'app_git_changed', arguments: { root: subDirPath, forceRefresh: true } })
+  ).structuredContent;
   assert.equal(
     subRootList.listing.git.changedCount,
     subChanged.files.length,
@@ -770,14 +727,248 @@ test('Sidecar manifest, immutable hashed assets, Frame-1 SSR, and handlers', asy
   assert.ok(subRootList.listing.git.changedCount < syncAm.git.changedCount, 'subdir count should exclude outer root changes');
 
   // External `git init` inside previously non-Git directory must transition isRepo false -> true immediately
-  const initSyncBefore = await core.handlers.git_sync({ root: nonGitDir });
+  const nonGitDir = path.join(base, 'mcp-plain-init');
+  fs.mkdirSync(nonGitDir, { recursive: true });
+  const initSyncBefore = (await client.callTool({ name: 'app_git_sync', arguments: { root: nonGitDir } })).structuredContent;
   assert.equal(initSyncBefore.git.isRepo, false);
   git(nonGitDir, ['init', '-q']);
-  const initSyncAfter = await core.handlers.git_sync({ root: nonGitDir, prevFingerprint: initSyncBefore.fingerprint });
+  const initSyncAfter = (
+    await client.callTool({ name: 'app_git_sync', arguments: { root: nonGitDir, prevFingerprint: initSyncBefore.fingerprint } })
+  ).structuredContent;
   assert.equal(initSyncAfter.changed, true);
   assert.equal(initSyncAfter.git.isRepo, true);
 
-  console.log(`Sidecar SSR HTML: ${(ssrBytes / 1024).toFixed(1)} KiB rendered in ${ssrMs.toFixed(2)} ms (warm bootstrap: ${warmBootMs.toFixed(2)} ms)`);
+  console.log(`Pre-baked MCP SSR HTML: ${(Buffer.byteLength(ssrHtml, 'utf8') / 1024).toFixed(1)} KiB served in ${ssrMs.toFixed(2)} ms`);
+});
+
+test('MCP App updateModelContext citations (sequential pills, dedupe, turn reset, handshake wait, global fallback)', async () => {
+  const { build } = await import('esbuild');
+  const transportBundle = await build({
+    entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'transport_mcp.ts')],
+    bundle: true,
+    format: 'esm',
+    target: ['es2020'],
+    write: false,
+  });
+
+  // Minimal browser global shim for testing transport_mcp in Node.
+  const listeners = new Map();
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  globalThis.window = {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type) {
+      for (const fn of listeners.get(type) ?? []) fn();
+    },
+  };
+  globalThis.document = {
+    documentElement: {
+      dataset: {},
+      style: { colorScheme: '', setProperty() {} },
+      setAttribute() {},
+    },
+  };
+
+  try {
+    const mod = await import('data:text/javascript;base64,' + Buffer.from(transportBundle.outputFiles[0].text).toString('base64'));
+    const contextCalls = [];
+    let releaseConnect;
+    const connectGate = new Promise((r) => (releaseConnect = r));
+
+    const mockBridge = {
+      async connect() {
+        await connectGate;
+      },
+      getHostContext() {
+        return { theme: 'dark' };
+      },
+      getHostCapabilities() {
+        return { updateModelContext: {}, message: {} };
+      },
+      async updateModelContext(params) {
+        contextCalls.push(params.content);
+        return {};
+      },
+      async callServerTool() {
+        return { structuredContent: { kind: 'bootstrap' } };
+      },
+      async request() {
+        return {};
+      },
+    };
+
+    const transport = mod.createMcpTransport(mockBridge);
+    const noop = () => {};
+    const connectPromise = transport.connect({
+      onLoading: noop,
+      onBootstrap: noop,
+      onWorkspaceChange: noop,
+      onError: noop,
+      onCapabilitiesChange: noop,
+      onAttachedChange: noop,
+    });
+
+    // 1. Instant click at t = 0 ms (before connect resolves) must wait for handshake and attach cleanly
+    const firstCitePromise = transport.citeToChat({
+      absPath: '/repo/src/a.ts',
+      relPath: 'src/a.ts',
+      name: 'a.ts',
+      fileKind: 'text',
+      size: 100,
+    });
+    releaseConnect();
+    await connectPromise;
+    assert.equal(await firstCitePromise, 'attached');
+    assert.equal(contextCalls.length, 1);
+    assert.equal(contextCalls[0].length, 1);
+    assert.equal(contextCalls[0][0]._meta['com.google.antigravity/ui'].label, 'src/a.ts');
+    assert.equal(contextCalls[0][0].text, '@src/a.ts\nPath: /repo/src/a.ts');
+
+    // 2. Duplicate click on same file in same turn skips re-adding without deleting
+    assert.equal(
+      await transport.citeToChat({
+        absPath: '/repo/src/a.ts',
+        relPath: 'src/a.ts',
+        name: 'a.ts',
+        fileKind: 'text',
+        size: 100,
+      }),
+      'already_present',
+    );
+    assert.equal(contextCalls.length, 1);
+
+    // 3. Sequential second file + selected code range produce 3 distinct pills in order
+    assert.equal(
+      await transport.citeToChat({
+        absPath: '/repo/src/b.py',
+        relPath: 'src/b.py',
+        name: 'b.py',
+        fileKind: 'text',
+        size: 50,
+      }),
+      'attached',
+    );
+    assert.equal(
+      await transport.citeToChat({
+        absPath: '/repo/src/a.ts',
+        relPath: 'src/a.ts',
+        name: 'a.ts',
+        fileKind: 'text',
+        size: 100,
+        selection: 'const x = 1;',
+        lineRange: [10, 12],
+      }),
+      'attached',
+    );
+    assert.deepEqual(
+      contextCalls.at(-1).map((b) => b._meta['com.google.antigravity/ui'].label),
+      ['src/a.ts', 'src/b.py', 'src/a.ts:10-12'],
+    );
+    assert.ok(contextCalls.at(-1)[2].text.includes('```ts\nconst x = 1;\n```'));
+
+    // 4. Editing selected content on the same range returns 'updated'
+    assert.equal(
+      await transport.citeToChat({
+        absPath: '/repo/src/a.ts',
+        relPath: 'src/a.ts',
+        name: 'a.ts',
+        fileKind: 'text',
+        size: 100,
+        selection: 'const x = 2;',
+        lineRange: [10, 12],
+      }),
+      'updated',
+    );
+
+    // 5. Brief blur & return (<3.5s) re-syncs idempotently if user clicks same file again
+    globalThis.window.dispatch('blur');
+    globalThis.window.dispatch('focus');
+    assert.equal(
+      await transport.citeToChat({
+        absPath: '/repo/src/a.ts',
+        relPath: 'src/a.ts',
+        name: 'a.ts',
+        fileKind: 'text',
+        size: 100,
+      }),
+      'attached',
+    );
+
+    // 6. Spending >=3.5s in chat composer starts a clean next-turn batch even if click fires before focus
+    const origNow = Date.now;
+    let fakeNow = origNow();
+    Date.now = () => fakeNow;
+    try {
+      globalThis.window.dispatch('blur');
+      fakeNow += 4000;
+      assert.equal(
+        await transport.citeToChat({
+          absPath: '/repo/src/c.rs',
+          relPath: 'src/c.rs',
+          name: 'c.rs',
+          fileKind: 'text',
+          size: 40,
+        }),
+        'attached',
+      );
+      assert.deepEqual(
+        contextCalls.at(-1).map((b) => b._meta['com.google.antigravity/ui'].label),
+        ['src/c.rs'],
+      );
+    } finally {
+      Date.now = origNow;
+    }
+
+    // 7. Clear sends empty content array
+    await transport.clearAttachedChat();
+    assert.deepEqual(contextCalls.at(-1), []);
+    assert.equal(transport.getAttachedCount(), 0);
+
+    // 8. Global sidebar view without updateModelContext returns 'unsupported'
+    const globalTransport = mod.createMcpTransport({
+      async connect() {},
+      getHostContext() {
+        return { theme: 'light' };
+      },
+      getHostCapabilities() {
+        return {};
+      },
+      async updateModelContext() {
+        throw new Error('must not be called on global view');
+      },
+      async callServerTool() {
+        return { structuredContent: { kind: 'bootstrap' } };
+      },
+      async request() {
+        return {};
+      },
+    });
+    await globalTransport.connect({
+      onLoading: noop,
+      onBootstrap: noop,
+      onWorkspaceChange: noop,
+      onError: noop,
+      onCapabilitiesChange: noop,
+      onAttachedChange: noop,
+    });
+    assert.equal(globalTransport.canAttachToChat(), false);
+    assert.equal(
+      await globalTransport.citeToChat({
+        absPath: '/repo/src/a.ts',
+        relPath: 'src/a.ts',
+        name: 'a.ts',
+        fileKind: 'text',
+        size: 100,
+      }),
+      'unsupported',
+    );
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+  }
 });
 
 test('Automatic GitHub Release update checker and transactional self-upgrader', async (t) => {
@@ -785,7 +976,7 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
 
   const { build } = await import('esbuild');
-  const [updBundle, prefsBundle, coreBundle] = await Promise.all([
+  const [updBundle, prefsBundle] = await Promise.all([
     build({
       entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'updates.ts')],
       bundle: true,
@@ -802,18 +993,9 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
       target: ['node20'],
       write: false,
     }),
-    build({
-      entryPoints: [path.join(PLUGIN_ROOT, 'server', 'src', 'sidecar_core.ts')],
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
-      target: ['node20'],
-      write: false,
-    }),
   ]);
   const updMod = await import('data:text/javascript;base64,' + Buffer.from(updBundle.outputFiles[0].text).toString('base64'));
   const prefsMod = await import('data:text/javascript;base64,' + Buffer.from(prefsBundle.outputFiles[0].text).toString('base64'));
-  const coreMod = await import('data:text/javascript;base64,' + Buffer.from(coreBundle.outputFiles[0].text).toString('base64'));
 
   // Semver comparison edge cases
   assert.ok(updMod.compareSemver('v1.3.0', '1.2.0') > 0);
@@ -828,7 +1010,7 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
     tag_name: 'v1.3.0',
     name: 'FileTree v1.3.0',
     html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
-    body: '- Instant SSR Sidecar\n- Live Git sync',
+    body: '- Boot-pre-warmed MCP App\n- Live Git sync',
     published_at: '2026-12-16T00:00:00Z',
   };
   const mockFetch = async () => {
@@ -837,37 +1019,35 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   };
 
   const dataDir = path.join(base, 'data');
-  const core = coreMod.createSidecarCore(dataDir, {
-    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
-    updateChecker: {
-      currentVersion: '1.2.0',
-      repoSlug: 'talentdedcat/FileTree',
-      fetchImpl: mockFetch,
-    },
+  const prefsStore = new prefsMod.PrefsStore(dataDir);
+  const checker = new updMod.UpdateChecker(dataDir, prefsStore, {
+    currentVersion: '1.2.0',
+    repoSlug: 'talentdedcat/FileTree',
+    fetchImpl: mockFetch,
   });
 
   // 1. Detects newer release and caches for 6h
-  const first = await core.handlers.check_update({});
+  const first = await checker.check(false);
   assert.equal(first.status, 'update_available');
   assert.equal(first.currentVersion, '1.2.0');
   assert.equal(first.latestVersion, '1.3.0');
   assert.equal(first.tagName, 'v1.3.0');
   assert.equal(fetchCalls, 1);
 
-  const cached = await core.handlers.check_update({});
+  const cached = await checker.check(false);
   assert.equal(cached.status, 'update_available');
   assert.equal(fetchCalls, 1, 'second check within TTL must use cache with 0 network calls');
 
   // 2. Force check bypasses cache and picks up newer tag
   mockRelease = { ...mockRelease, tag_name: 'v1.4.0', name: 'FileTree v1.4.0' };
-  const forcedNew = await core.handlers.check_update({ force: 'true' });
+  const forcedNew = await checker.check(true);
   assert.equal(forcedNew.latestVersion, '1.4.0');
   assert.equal(forcedNew.tagName, 'v1.4.0');
   assert.equal(fetchCalls, 2);
 
   // 3. Disabling autoCheckUpdates skips background fetches cleanly
-  await core.handlers.save_prefs({ autoCheckUpdates: false });
-  const disabled = await core.handlers.check_update({});
+  await prefsStore.update({ autoCheckUpdates: false });
+  const disabled = await checker.check(false);
   assert.equal(disabled.status, 'disabled');
   assert.equal(fetchCalls, 2);
 
@@ -885,21 +1065,15 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   assert.match(offlineRes.error, /network unreachable/);
 
   // 5. Full transactional self-upgrade: stages v1.3.0 tarball while v1.2.0 stays intact,
-  //    swaps atomically, removes old version completely, and fires restart hook on demand.
+  //    swaps atomically, and removes old version completely.
   const writePluginFixture = (dir, version, extraFiles = {}) => {
     const files = {
       'plugin.json': JSON.stringify({ name: 'filetree', version, repository: 'https://github.com/talentdedcat/FileTree' }),
       'mcp_config.json': '{"mcpServers":{}}',
-      'bin/filetree-server': '#!/usr/bin/env node\nconsole.log("ok");\n',
       'skills/filetree/SKILL.md': '# FileTree\n',
       'server/dist/server.mjs': `export const ver = "${version}";\n`,
       'ui/dist/app.html': `<html><body>${version}</body></html>`,
       'ui/dist/ui_assets.json': '{}',
-      'sidecars/explorer/main.mjs': `export const ver = "${version}";\n`,
-      'sidecars/explorer/sidecar.json': '{"restart_policy":"always"}',
-      'sidecars/explorer/index.html': `<html><!-- ${version} --></html>`,
-      'sidecars/explorer/app.js': `console.log("${version}");`,
-      'sidecars/explorer/styles.css': `/* ${version} */`,
       ...extraFiles,
     };
     for (const [rel, content] of Object.entries(files)) {
@@ -924,53 +1098,47 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   const tarballBytes = fs.readFileSync(tarballPath);
 
   const upgDataDir = path.join(base, 'upg_data');
+  const upgPrefsStore = new prefsMod.PrefsStore(upgDataDir);
   let installedHookEvent = null;
-  let restartHookCalls = 0;
   let releaseDownloadGate;
   const downloadStarted = new Promise((r) => (releaseDownloadGate = r));
   let releaseDownloadNow;
   const allowDownloadFinish = new Promise((r) => (releaseDownloadNow = r));
 
-  const upgCore = coreMod.createSidecarCore(upgDataDir, {
-    assetsPath: path.join(PLUGIN_ROOT, 'ui', 'dist', 'ui_assets.json'),
-    onRestartRequested: () => {
-      restartHookCalls++;
+  const upgChecker = new updMod.UpdateChecker(upgDataDir, upgPrefsStore, {
+    pluginRoot: installedPluginDir,
+    repoSlug: 'talentdedcat/FileTree',
+    onUpgradeInstalled: (ev) => {
+      installedHookEvent = ev;
     },
-    updateChecker: {
-      pluginRoot: installedPluginDir,
-      repoSlug: 'talentdedcat/FileTree',
-      onUpgradeInstalled: (ev) => {
-        installedHookEvent = ev;
-      },
-      fetchImpl: async (url) => {
-        const u = String(url);
-        if (u.endsWith('/releases/latest')) {
-          return new Response(
-            JSON.stringify({
-              tag_name: 'v1.3.0',
-              name: 'FileTree 1.3.0',
-              html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
-              tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
-              body: 'Auto-upgrade test release',
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        if (u.includes('/tarball/v1.3.0')) {
-          releaseDownloadGate();
-          await allowDownloadFinish;
-          return new Response(tarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
-        }
-        return new Response('not found', { status: 404 });
-      },
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.3.0',
+            name: 'FileTree 1.3.0',
+            html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
+            tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
+            body: 'Auto-upgrade test release',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.includes('/tarball/v1.3.0')) {
+        releaseDownloadGate();
+        await allowDownloadFinish;
+        return new Response(tarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+      }
+      return new Response('not found', { status: 404 });
     },
   });
 
   // Trigger background upgrade — must return immediately while v1.2.0 remains intact and usable
-  const started = await upgCore.handlers.perform_upgrade({});
+  const started = upgChecker.startUpgrade();
   assert.equal(started.phase, 'downloading');
   await downloadStarted;
-  const midStatus = await upgCore.handlers.upgrade_status({});
+  const midStatus = upgChecker.getUpgradeStatus();
   assert.equal(midStatus.phase, 'downloading');
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(installedPluginDir, 'plugin.json'), 'utf8')).version,
@@ -981,7 +1149,7 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
 
   // Let download complete and wait for atomic swap + cleanup
   releaseDownloadNow();
-  const finalStatus = await upgCore.waitForUpgrade();
+  const finalStatus = await upgChecker.waitForUpgrade();
   assert.equal(finalStatus.phase, 'ready');
   assert.equal(finalStatus.installedVersion, '1.3.0');
   assert.equal(installedHookEvent?.fromVersion, '1.2.0');
@@ -1000,16 +1168,9 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
     false,
     'staging & old-version backup directory must be removed after swap',
   );
-  const verNow = await upgCore.handlers.version({});
-  assert.equal(verNow.version, '1.3.0');
-  const postCheck = await upgCore.handlers.check_update({});
+  assert.equal(upgChecker.getCurrentVersion(), '1.3.0');
+  const postCheck = await upgChecker.check(false);
   assert.equal(postCheck.status, 'up_to_date');
-
-  // Restart endpoint triggers Sidecar restart hook
-  const restartRes = await upgCore.handlers.restart_sidecar({});
-  assert.equal(restartRes.ok, true);
-  assert.equal(restartRes.restartScheduled, true);
-  assert.equal(restartHookCalls, 1);
 
   // 6. Failure safety: corrupt archive & .git dev checkout leave current installation 100% intact
   const failPluginDir = path.join(base, 'fail_filetree');
