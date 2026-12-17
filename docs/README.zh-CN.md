@@ -149,6 +149,10 @@ agy plugin validate --strict .
 agy plugin uninstall filetree
 ```
 
+## 感谢
+
+感谢 [LINUX DO](https://linux.do) 社区对 FileTree 设计的支持和帮助。
+
 ## 许可证
 
 FileTree 基于 [MIT License](../LICENSE) 开源。

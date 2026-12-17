@@ -238,6 +238,11 @@ Disable or uninstall **FileTree** under **Customizations > Installed**, or run:
 agy plugin uninstall filetree
 ```
 
+## Thanks
+
+Thanks to the [LINUX DO](https://linux.do) community for its support and help
+with FileTree's design.
+
 ## License
 
 FileTree is available under the [MIT License](LICENSE).
