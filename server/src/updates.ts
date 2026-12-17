@@ -30,7 +30,7 @@ const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 3000;
 const MAX_NOTES_CHARS = 1200;
 const FALLBACK_REPO_SLUG = 'talentdedcat/FileTree';
-const FALLBACK_VERSION = '1.2.2';
+const FALLBACK_VERSION = '1.2.3';
 
 const REQUIRED_RELEASE_FILES = [
   'plugin.json',
@@ -110,6 +110,26 @@ export function parseGitHubRepoSlug(repoField: unknown): string | null {
 
 function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^[vV]/, '');
+}
+
+function isManagedPluginInstallRoot(root: string): boolean {
+  const segments = path
+    .resolve(root)
+    .split(path.sep)
+    .filter(Boolean)
+    .map((s) => s.toLowerCase());
+  if (segments.length < 3) return false;
+  const dirName = segments[segments.length - 1];
+  const parentName = segments[segments.length - 2];
+  const grandParentName = segments[segments.length - 3];
+  if (dirName !== 'filetree' || parentName !== 'plugins') return false;
+  return (
+    grandParentName === 'config' ||
+    grandParentName === '.gemini' ||
+    grandParentName === 'antigravity' ||
+    grandParentName === '.agents' ||
+    grandParentName === '_agents'
+  );
 }
 
 function readPluginMeta(pluginJsonPath: string): { name: string; version: string; repoSlug: string } {
@@ -532,10 +552,13 @@ export class UpdateChecker {
 
   private assertUpgradablePluginRoot(): void {
     const root = this.pluginRoot;
-    if (!root || !path.isAbsolute(root) || root === '/' || root === os.homedir()) {
+    if (!root || !path.isAbsolute(root) || root === '/' || root === path.parse(root).root || root === os.homedir()) {
       throw new Error('Cannot determine installed FileTree plugin directory.');
     }
-    if (fsSync.existsSync(path.join(root, '.git'))) {
+    // `agy plugin install <github-url>` creates a git clone under Antigravity's
+    // managed `.../plugins/filetree` directory; allow upgrading those installs
+    // while still protecting local developer checkouts elsewhere on disk.
+    if (fsSync.existsSync(path.join(root, '.git')) && !isManagedPluginInstallRoot(root)) {
       throw new Error('Cannot auto-upgrade a Git development checkout.');
     }
     const meta = readPluginMeta(path.join(root, 'plugin.json'));

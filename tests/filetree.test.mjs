@@ -1198,6 +1198,45 @@ test('Automatic GitHub Release update checker and transactional self-upgrader', 
   assert.equal(fs.existsSync(path.join(installedPluginDir, 'new_v130_marker.txt')), false);
   assert.ok(fs.existsSync(path.join(installedPluginDir, 'v140_marker.txt')));
 
+  // 5c. Managed `agy plugin install <github-url>` git clone under `.../.gemini/config/plugins/filetree`
+  //     must auto-upgrade cleanly and remove the old `.git` directory.
+  const managedCloneDir = path.join(base, '.gemini', 'config', 'plugins', 'filetree');
+  writePluginFixture(managedCloneDir, '1.2.2', { 'old_clone_marker.txt': 'remove me' });
+  git(managedCloneDir, ['init', '-q']);
+  git(managedCloneDir, ['add', '.']);
+  git(managedCloneDir, ['commit', '-q', '-m', 'installed via agy plugin install']);
+  assert.ok(fs.existsSync(path.join(managedCloneDir, '.git')));
+
+  const cloneDataDir = path.join(base, 'clone_upg_data');
+  const clonePrefsStore = new prefsMod.PrefsStore(cloneDataDir);
+  const cloneChecker = new updMod.UpdateChecker(cloneDataDir, clonePrefsStore, {
+    pluginRoot: managedCloneDir,
+    repoSlug: 'talentdedcat/FileTree',
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.3.0',
+            name: 'FileTree v1.3.0',
+            html_url: 'https://github.com/talentdedcat/FileTree/releases/tag/v1.3.0',
+            tarball_url: 'https://api.github.com/repos/talentdedcat/FileTree/tarball/v1.3.0',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(tarballBytes, { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+    },
+  });
+  cloneChecker.startUpgrade();
+  const cloneDone = await cloneChecker.waitForUpgrade();
+  assert.equal(cloneDone.phase, 'ready', `managed agy clone must upgrade cleanly, got: ${cloneDone.error ?? cloneDone.phase}`);
+  assert.equal(cloneDone.installedVersion, '1.3.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(managedCloneDir, 'plugin.json'), 'utf8')).version, '1.3.0');
+  assert.equal(fs.existsSync(path.join(managedCloneDir, '.git')), false, 'old .git clone metadata must be removed on swap');
+  assert.equal(fs.existsSync(path.join(managedCloneDir, 'old_clone_marker.txt')), false);
+  assert.equal(fs.existsSync(path.join(cloneDataDir, 'upgrade_staging')), false);
+
   // 6. Failure safety: corrupt archive & .git dev checkout leave current installation 100% intact
   const failPluginDir = path.join(base, 'fail_filetree');
   writePluginFixture(failPluginDir, '1.2.0', { 'keep_me.txt': 'intact' });
