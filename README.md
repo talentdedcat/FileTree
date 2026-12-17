@@ -231,6 +231,18 @@ agy plugin validate --strict .
 
 ## Roadmap / TODO
 
+- [ ] **Instant zero-MCP-wait Sidecar UI with direct chat composer citations**:
+  Antigravity Desktop's native Sidecar `aux_pane` opens instantaneously with
+  browser-cached assets and zero MCP open overhead, but the Sidecar SDK does not
+  yet expose `updateModelContext` (and `addArtifactComment` in `aux_pane`
+  Sidecars does not attach workspace file pills into the chat composer).
+  FileTree therefore runs as a boot-pre-warmed MCP App so citing files and code
+  selections inserts real sequential pills directly into the current chat
+  composer (right-click the tab → **Pin Tab** + `Cmd/Ctrl+Shift+B` for `0 ms`
+  day-to-day toggles). Once Antigravity exposes `updateModelContext` or working
+  workspace-file pending citations in the Sidecar SDK (or adds client-side
+  `ui://` caching / default-pinned MCP App tabs), FileTree will adopt it
+  immediately.
 - [ ] **One-click in-pane local file &amp; `.zip` folder download (without switching to the native tab)**:
   Currently Antigravity Desktop's MCP App sandbox omits `allow-downloads` and
   has not yet implemented the MCP Apps standard `ui/download-file`

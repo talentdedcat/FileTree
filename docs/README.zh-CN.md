@@ -139,6 +139,8 @@ agy plugin validate --strict .
 
 ## 后续计划 / TODO
 
+- [ ] **Sidecar 极限秒开与直接插入对话引用兼得**：
+  目前 Antigravity Desktop 的原生 Sidecar（`aux_pane`）可实现完全脱离 MCP、零等待的立即显示，但 Sidecar SDK 尚未开放 `updateModelContext` 接口，且实测 `addArtifactComment` 在右侧栏中无法将工作区文件作为待发引用插入聊天输入框；因此当前版本采用随 Antigravity 启动预热的 MCP App，以保证点击引用可直接将文件与代码胶囊插入当前对话（日常可右键 **Pin Tab** 固定标签页并配合 `Cmd/Ctrl+Shift+B` 折叠实现 0 ms 切换）。如果未来 Antigravity 官方在 Sidecar SDK 开放了真正的 `updateModelContext` 或对工作区文件生效的待发批注接口（或为 MCP App 开放客户端资源缓存与默认固定能力），将第一时间跟进支持。
 - [ ] **面板内 1 步直接下载文件与 `.zip` 文件夹到本机（不跳转原生标签页）**：
   当前 Antigravity Desktop 的 MCP App iframe 沙箱未放行 `allow-downloads` 且宿主尚未实现 MCP Apps 标准的 `ui/download-file`（`app.downloadFile`）能力。待宿主后续开放 `ui/download-file` 后再接入面板内 1 步直下与 `.zip` 文件夹下载；目前如需在远程 SSH 下保存单文件到本地，可点击文件右上角 **在原生标签页打开（`↗`）** 后使用原生下载。
 
