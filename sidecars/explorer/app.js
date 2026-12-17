@@ -295,7 +295,7 @@ ${t.selection.slice(0,8e3)}
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${o(e.updateInfo?.currentVersion||"1.2.0")}</span>
+                <span>v${o(e.updateInfo?.currentVersion||"1.2.1")}</span>
                 ${e.checkingUpdate?`<span class="update-status-pill">${o(a.updateChecking)}</span>`:e.updateInfo?.status==="update_available"?`<span class="update-status-pill avail">${o(a.updateStatusAvail(e.updateInfo.latestVersion))}</span>`:e.updateInfo?.status==="up_to_date"?`<span class="update-status-pill ok">${o(a.updateStatusLatest)}</span>`:e.updateInfo?.status==="error"?`<span class="update-status-pill err">${o(a.updateStatusError)}</span>`:e.updateInfo?.status==="disabled"?`<span class="update-status-pill">${o(a.updateStatusDisabled)}</span>`:""}
               </span>
             </div>

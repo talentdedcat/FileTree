@@ -46,7 +46,7 @@ function applyTheme(theme: string | undefined): void {
 }
 
 export function createMcpTransport(): FileTreeTransport {
-  const app = new McpAppBridge({ name: 'FileTree', version: '1.2.0' });
+  const app = new McpAppBridge({ name: 'FileTree', version: '1.2.1' });
   let canUpdateContext = false;
   let canSendMessage = false;
   let receivedBootstrap = false;

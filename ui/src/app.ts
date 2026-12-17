@@ -3291,7 +3291,7 @@ function renderOverlay(): void {
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.0')}</span>
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.1')}</span>
                 ${
                   state.checkingUpdate
                     ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`

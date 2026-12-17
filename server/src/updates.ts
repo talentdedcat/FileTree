@@ -30,7 +30,7 @@ const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 3000;
 const MAX_NOTES_CHARS = 1200;
 const FALLBACK_REPO_SLUG = 'talentdedcat/FileTree';
-const FALLBACK_VERSION = '1.2.0';
+const FALLBACK_VERSION = '1.2.1';
 
 const REQUIRED_RELEASE_FILES = [
   'plugin.json',
