@@ -2976,7 +2976,7 @@ kbd {
   scrollbar-color: var(--bd-1) transparent;
 }
 
-/* Top-left one-click auto-upgrade pill (shown only when a newer GitHub release exists) */
+/* Top-right one-click auto-upgrade pill (shown only when a newer GitHub release exists) */
 .upgrade-pill {
   display: inline-flex;
   align-items: center;

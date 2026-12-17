@@ -2317,7 +2317,6 @@ function renderTopbar(): void {
   const upgradePillHtml = renderUpgradePill();
 
   elTopbar.innerHTML = `
-    ${upgradePillHtml}
     <div class="ws-picker">
       <select class="ws-select" id="ws-select" data-tip="${escapeHtml(msg.tipSwitchWorkspace)}">
         ${optionsHtml}
@@ -2328,6 +2327,7 @@ function renderTopbar(): void {
       </div>
     </div>
     ${gitPillHtml}
+    ${upgradePillHtml}
     <button class="icon-btn${state.settingsOpen ? ' active' : ''}" data-action="toggle-settings" data-tip="${escapeHtml(msg.tipSettings)}">${ICONS.sliders}</button>
   `;
 }

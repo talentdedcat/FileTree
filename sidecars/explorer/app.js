@@ -18,7 +18,6 @@ ${t.selection.slice(0,8e3)}
           ${b.folderPlain}
           <span>${o(t.notGitBadge)}</span>
         </span>`:"",s=fa();be.innerHTML=`
-    ${s}
     <div class="ws-picker">
       <select class="ws-select" id="ws-select" data-tip="${o(t.tipSwitchWorkspace)}">
         ${a}
@@ -29,6 +28,7 @@ ${t.selection.slice(0,8e3)}
       </div>
     </div>
     ${l}
+    ${s}
     <button class="icon-btn${e.settingsOpen?" active":""}" data-action="toggle-settings" data-tip="${o(t.tipSettings)}">${b.sliders}</button>
   `}function en(t){let n=k(),r=Array.from({length:t.depth},()=>'<span class="indent-guide"></span>').join(""),a=t.kind==="create_dir"?`<span class="folder-svg-wrap fd-default fs-${e.prefs.folderStyle}">${dt(!1,e.prefs.folderStyle)}</span>`:X("file","","file"),i=t.kind==="create_dir"?n.newFolderPlaceholder:n.newFilePlaceholder;return`
     <div class="inline-input-row" data-inline-op="${t.kind}">
