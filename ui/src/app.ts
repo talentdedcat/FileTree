@@ -1745,18 +1745,19 @@ async function runAttachPayload(
     : payload.name;
   try {
     const outcome = await activeTransport.citeToChat(payload);
+    const isWholeFile = !payload.selection;
     if (outcome === 'attached') {
       void writeClipboardSilent(refText);
       showToast(t().toastAttached(displayLabel), 'ok');
-      flashCitedToolbarButton();
+      if (isWholeFile) flashCitedToolbarButton();
     } else if (outcome === 'updated') {
       void writeClipboardSilent(refText);
       showToast(t().toastAttachedUpdated(displayLabel), 'ok');
-      flashCitedToolbarButton();
+      if (isWholeFile) flashCitedToolbarButton();
     } else if (outcome === 'copied') {
       await writeClipboardSilent(refText);
       showToast(t().toastCitedCopied(displayLabel), 'ok');
-      flashCitedToolbarButton();
+      if (isWholeFile) flashCitedToolbarButton();
     } else if (outcome === 'already_present') {
       showToast(t().toastAlreadyCited(displayLabel), 'info', 1800);
     } else {
@@ -1788,25 +1789,30 @@ function buildCopyRefText(payload: Pick<ChatAttachPayload, 'relPath' | 'selectio
   return base;
 }
 
+/**
+ * Cite a file (or an explicit selected code range) to chat context.
+ * Defaults to the whole file so toolbar/tree/tab cite actions never hijack an
+ * active editor selection; selected regions are cited exclusively via the
+ * floating selection chip or editor selection context menu.
+ */
 function attachFileToChat(
   file: FileReadResult,
-  explicitSel?: { text: string; lineRange?: [number, number] } | null,
+  explicitSel: { text: string; lineRange?: [number, number] } | null = null,
 ): Promise<'attached' | 'updated' | 'already_present' | 'copied' | 'unsupported' | 'error'> {
-  const sel = explicitSel !== undefined ? explicitSel : state.openFile?.absPath === file.absPath ? getActiveViewerSelection() : null;
   return runAttachPayload({
     absPath: file.absPath,
     relPath: file.relPath,
     name: file.name,
     fileKind: file.fileKind,
     size: file.size,
-    selection: sel?.text,
-    lineRange: sel?.lineRange,
+    selection: explicitSel?.text,
+    lineRange: explicitSel?.lineRange,
   });
 }
 
 function attachEntryToChat(entry: TreeEntry): void {
   if (state.openFile?.absPath === entry.absPath) {
-    void attachFileToChat(state.openFile);
+    void attachFileToChat(state.openFile, null);
     return;
   }
   void runAttachPayload({
@@ -3277,7 +3283,7 @@ function renderOverlay(): void {
           <div class="update-settings-row">
             <div class="update-settings-meta">
               <span class="update-ver-line">
-                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.4')}</span>
+                <span>v${escapeHtml(state.updateInfo?.currentVersion || '1.2.5')}</span>
                 ${
                   state.checkingUpdate
                     ? `<span class="update-status-pill">${escapeHtml(msg.updateChecking)}</span>`
@@ -4146,7 +4152,9 @@ function mountShell(): void {
     } else if (act === 'copy-ref') {
       copyFileAtRef(file);
     } else if (act === 'attach-chat') {
-      attachFileToChat(file);
+      // Top-right Cite button always cites the entire file; selected code ranges
+      // are cited via the floating chip at the top-right of the selection.
+      void attachFileToChat(file, null);
     } else if (act === 'open-native') {
       void openInNativeTab(file.absPath);
     } else if (act === 'load-full') {

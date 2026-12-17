@@ -247,7 +247,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
 
   const server = new McpServer({
     name: 'filetree',
-    version: '1.2.4',
+    version: '1.2.5',
   });
 
   // Re-evaluate host workspace roots as soon as Antigravity completes MCP initialize
@@ -281,7 +281,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
     }
     try {
       const result = await Promise.race([
-        server.server.listRoots(),
+        server.server.listRoots().catch(() => null),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 100)),
       ]);
       const firstUri = result?.roots?.[0]?.uri;

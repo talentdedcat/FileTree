@@ -1,7 +1,7 @@
 {
   "name": "filetree",
   "displayName": "FileTree",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Lightweight, Git-aware file explorer for Antigravity Desktop App (right-hand side pane MCP App) with real chat composer citation pills, live Git sync & branch switching, gitignore dimming/italics, VS Code Material icons & 10 themes, 35+ language highlighting, inline editing, diff, search, and auto release upgrades.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
