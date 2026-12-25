@@ -247,7 +247,7 @@ export function createFileTreeServer(dataDir: string): McpServer {
 
   const server = new McpServer({
     name: 'filetree',
-    version: '1.2.6',
+    version: '1.2.7',
   });
 
   // Re-evaluate host workspace roots as soon as Antigravity completes MCP initialize
