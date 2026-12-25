@@ -7,6 +7,20 @@
  */
 
 import {
+  applyDomFindMarks,
+  buildLineMatchMap,
+  clearDomFindMarks,
+  detectIsMacPlatform,
+  findMatchesInText,
+  findNearestMatchIndex,
+  getShortcutLabels,
+  matchShortcut,
+  replaceAllMatches,
+  replaceSingleMatch,
+  type FindMatch,
+  type LineFindSpan,
+} from './find.js';
+import {
   escapeHtml,
   getLanguageAccentColor,
   getLanguageDisplayName,
@@ -142,6 +156,9 @@ const EMPTY_GIT: GitSummary = {
 
 let activeTransport!: FileTreeTransport;
 
+const IS_MAC = detectIsMacPlatform();
+const SHORTCUTS = getShortcutLabels(IS_MAC);
+
 const state = {
   bootstrapped: false,
   loadingRoot: true,
@@ -206,6 +223,21 @@ const state = {
   upgradeTargetVersion: '',
 };
 
+const findState = {
+  open: false,
+  replaceOpen: false,
+  query: '',
+  replace: '',
+  caseSensitive: false,
+  wholeWord: false,
+  useRegex: false,
+  matches: [] as FindMatch[],
+  total: 0,
+  truncated: false,
+  activeIdx: -1,
+  error: null as string | null,
+};
+
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let toastSeq = 0;
 let prefsDirtyLocally = false;
@@ -250,7 +282,11 @@ function ensureEditorAssetsLoaded(): Promise<boolean> {
       if (state.openFile) {
         const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
         if (hl && state.viewerMode === 'edit') {
-          hl.innerHTML = renderEditorHighlightHtml(state.editDraft, state.openFile.ext, state.openFile.name, state.highlightLine);
+          const lineMap =
+            findState.open && findState.matches.length > 0
+              ? buildLineMatchMap(state.editDraft, findState.matches, findState.activeIdx)
+              : undefined;
+          hl.innerHTML = renderEditorHighlightHtml(state.editDraft, state.openFile.ext, state.openFile.name, state.highlightLine, lineMap);
         } else if (state.viewerMode === 'code') {
           renderViewerPane();
         }
@@ -726,6 +762,366 @@ function isFileEditable(file: FileReadResult | null): boolean {
     !file.truncated &&
     (file.fileKind === 'text' || (file.fileKind === 'image' && file.ext === '.svg' && file.content !== undefined))
   );
+}
+
+function isActiveEditorMounted(): boolean {
+  const file = state.openFile;
+  if (!file || !isFileEditable(file)) return false;
+  return (
+    state.viewerMode !== 'preview' &&
+    state.viewerMode !== 'table' &&
+    state.viewerMode !== 'diff' &&
+    !(file.fileKind === 'image' && state.viewerMode !== 'edit')
+  );
+}
+
+function canSearchActiveFile(): boolean {
+  const file = state.openFile;
+  if (!file || state.loadingFile || file.fileKind === 'binary') return false;
+  if (file.fileKind === 'image' && state.viewerMode !== 'edit') return false;
+  if ((state.viewerMode === 'preview' || state.viewerMode === 'table') && state.loadingPreview) return false;
+  if (state.viewerMode === 'diff' && (state.loadingDiff || !state.diffData?.hasDiff)) return false;
+  return true;
+}
+
+function updateFindWidgetStatusDom(): void {
+  const f = findState;
+  const toolbarBtn = elViewerPane.querySelector<HTMLButtonElement>('[data-vact="find-in-file"]');
+  if (toolbarBtn) toolbarBtn.classList.toggle('active', f.open && canSearchActiveFile());
+  const widget = elViewerPane.querySelector<HTMLElement>('#find-widget');
+  if (!widget) return;
+
+  const msg = t();
+  const countEl = widget.querySelector<HTMLElement>('#find-count');
+  if (countEl) {
+    const noMatch = Boolean(f.query) && (Boolean(f.error) || f.total === 0);
+    countEl.textContent = !f.query ? '' : noMatch ? msg.findNoResults : msg.findMatchCount(Math.max(1, f.activeIdx + 1), f.total, f.truncated);
+    countEl.classList.toggle('no-match', noMatch);
+  }
+  widget.querySelector<HTMLElement>('[data-find-box="query"]')?.classList.toggle('has-error', Boolean(f.error));
+  const errEl = widget.querySelector<HTMLElement>('#find-error-line');
+  if (errEl) {
+    errEl.textContent = f.error ? msg.findRegexError(f.error) : '';
+    errEl.hidden = !f.error;
+  }
+  const disabled = f.total <= 0;
+  for (const btn of widget.querySelectorAll<HTMLButtonElement>('[data-find-act="prev"],[data-find-act="next"],[data-find-act="replace-one"],[data-find-act="replace-all"]')) {
+    btn.disabled = disabled;
+  }
+  widget.querySelector<HTMLElement>('[data-find-act="toggle-case"]')?.classList.toggle('active', f.caseSensitive);
+  widget.querySelector<HTMLElement>('[data-find-act="toggle-word"]')?.classList.toggle('active', f.wholeWord);
+  widget.querySelector<HTMLElement>('[data-find-act="toggle-regex"]')?.classList.toggle('active', f.useRegex);
+}
+
+function renderFindWidget(): void {
+  const f = findState;
+  const widget = elViewerPane.querySelector<HTMLElement>('#find-widget');
+  if (!widget) return;
+
+  const visible = f.open && canSearchActiveFile();
+  widget.hidden = !visible;
+  elViewerPane.querySelector<HTMLButtonElement>('[data-vact="find-in-file"]')?.classList.toggle('active', visible);
+  if (!visible) {
+    widget.innerHTML = '';
+    return;
+  }
+
+  const msg = t();
+  const editable = isActiveEditorMounted();
+  const showReplace = editable && f.replaceOpen;
+  const noMatch = Boolean(f.query) && (Boolean(f.error) || f.total === 0);
+  const countText = !f.query ? '' : noMatch ? msg.findNoResults : msg.findMatchCount(Math.max(1, f.activeIdx + 1), f.total, f.truncated);
+  const dis = f.total > 0 ? '' : ' disabled';
+
+  widget.innerHTML =
+    (editable
+      ? `<button class="find-expand-btn" data-find-act="toggle-replace" data-tip="${escapeHtml(msg.tipToggleReplace(SHORTCUTS.replace))}">${showReplace ? ICONS.chevronDown : ICONS.chevronRight}</button>`
+      : '') +
+    `<div class="find-rows"><div class="find-row"><div class="find-input-box${f.error ? ' has-error' : ''}" data-find-box="query">` +
+    `<input class="find-input" id="find-query-input" type="text" value="${escapeHtml(f.query)}" placeholder="${escapeHtml(msg.findInFilePlaceholder)}" spellcheck="false" autocomplete="off"/>` +
+    `<button class="find-opt-btn${f.caseSensitive ? ' active' : ''}" data-find-act="toggle-case" data-tip="${escapeHtml(msg.tipFindCase)}">Aa</button>` +
+    `<button class="find-opt-btn${f.wholeWord ? ' active' : ''}" data-find-act="toggle-word" data-tip="${escapeHtml(msg.tipFindWholeWord)}">\\b</button>` +
+    `<button class="find-opt-btn${f.useRegex ? ' active' : ''}" data-find-act="toggle-regex" data-tip="${escapeHtml(msg.tipFindRegex)}">.*</button>` +
+    `</div><span class="find-count${noMatch ? ' no-match' : ''}" id="find-count">${escapeHtml(countText)}</span>` +
+    `<button class="find-nav-btn" data-find-act="prev" data-tip="${escapeHtml(msg.tipFindPrev(SHORTCUTS.findPrev))}"${dis}>${ICONS.up}</button>` +
+    `<button class="find-nav-btn" data-find-act="next" data-tip="${escapeHtml(msg.tipFindNext(SHORTCUTS.findNext))}"${dis}>${ICONS.down}</button>` +
+    `<button class="find-nav-btn" data-find-act="close" data-tip="${escapeHtml(msg.tipFindClose)}">${ICONS.close}</button></div>` +
+    (showReplace
+      ? `<div class="find-row"><div class="find-input-box" data-find-box="replace"><input class="find-input" id="find-replace-input" type="text" value="${escapeHtml(f.replace)}" placeholder="${escapeHtml(msg.replaceInFilePlaceholder)}" spellcheck="false" autocomplete="off"/></div>` +
+        `<button class="find-act-btn" data-find-act="replace-one" data-tip="${escapeHtml(msg.tipReplaceOne)}"${dis}>${escapeHtml(msg.replaceBtn)}</button>` +
+        `<button class="find-act-btn" data-find-act="replace-all" data-tip="${escapeHtml(msg.tipReplaceAll)}"${dis}>${escapeHtml(msg.replaceAllBtn)}</button></div>`
+      : '') +
+    `<div class="find-error-line" id="find-error-line"${f.error ? '' : ' hidden'}>${f.error ? escapeHtml(msg.findRegexError(f.error)) : ''}</div></div>`;
+}
+
+function scrollToActiveFindMatch(): void {
+  const f = findState;
+  if (!f.open || f.total <= 0 || f.activeIdx < 0) return;
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  if (ta) {
+    const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+    const activeMark = hl?.querySelector<HTMLElement>('mark.find-hit.active');
+    if (hl && activeMark) {
+      // Keep top margin above the match so it is never obscured behind the floating find bar.
+      const topGuard = f.replaceOpen ? 82 : 52;
+      const markTop = activeMark.offsetTop;
+      if (markTop < ta.scrollTop + topGuard || markTop > ta.scrollTop + ta.clientHeight - 36) {
+        const targetTop = Math.max(0, markTop - Math.round(ta.clientHeight * 0.38));
+        ta.scrollTop = targetTop;
+        hl.scrollTop = targetTop;
+      }
+      return;
+    }
+    const match = f.matches[f.activeIdx];
+    if (match) {
+      ta.scrollTop = Math.max(0, (match.line - 4) * Math.round(state.prefs.fontSize * 1.64));
+      if (!elViewerPane.querySelector('#find-widget')?.contains(document.activeElement)) {
+        ta.setSelectionRange(match.start, match.end);
+      }
+    }
+    return;
+  }
+  elViewerPane.querySelector<HTMLElement>('.viewer-content-wrap mark.find-hit.active')?.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
+function recomputeFindMatches(opts: { keepActive?: boolean; scroll?: boolean; anchorOffset?: number } = {}): void {
+  const f = findState;
+  if (!f.open || !canSearchActiveFile()) {
+    f.matches = [];
+    f.total = 0;
+    f.truncated = false;
+    f.activeIdx = -1;
+    f.error = null;
+    updateFindWidgetStatusDom();
+    return;
+  }
+
+  const findOpts = { caseSensitive: f.caseSensitive, wholeWord: f.wholeWord, useRegex: f.useRegex };
+  const file = state.openFile!;
+  const isEditor = isActiveEditorMounted();
+  const isCode = !isEditor && state.viewerMode !== 'preview' && state.viewerMode !== 'table' && state.viewerMode !== 'diff';
+
+  if (isEditor || isCode) {
+    const text = isEditor ? state.editDraft : (file.content ?? '');
+    const res = findMatchesInText(text, f.query, findOpts);
+    f.matches = res.matches;
+    f.total = res.matches.length;
+    f.truncated = res.truncated;
+    f.error = res.error;
+    f.activeIdx =
+      res.matches.length === 0
+        ? -1
+        : opts.anchorOffset !== undefined
+          ? findNearestMatchIndex(res.matches, opts.anchorOffset)
+          : opts.keepActive && f.activeIdx >= 0
+            ? Math.min(f.activeIdx, res.matches.length - 1)
+            : 0;
+
+    const lineMap = res.matches.length > 0 ? buildLineMatchMap(text, res.matches, f.activeIdx) : undefined;
+    if (isEditor) {
+      const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+      const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+      if (hl) {
+        hl.innerHTML = renderEditorHighlightHtml(text, file.ext, file.name, state.highlightLine, lineMap);
+        if (ta) {
+          hl.scrollTop = ta.scrollTop;
+          hl.scrollLeft = ta.scrollLeft;
+        }
+      }
+    } else {
+      const codeView = elViewerPane.querySelector<HTMLElement>('.code-view');
+      if (codeView) {
+        const prevTop = codeView.scrollTop;
+        codeView.innerHTML = renderHighlightedCode(text, file.ext, file.name, state.highlightLine, lineMap);
+        codeView.scrollTop = prevTop;
+      }
+    }
+  } else {
+    const container = elViewerPane.querySelector<HTMLElement>('.code-view, .viewer-body, .csv-preview-wrap');
+    if (container) {
+      const nextIdx = opts.keepActive && f.activeIdx >= 0 ? f.activeIdx : 0;
+      const res = applyDomFindMarks(container, f.query, findOpts, nextIdx);
+      f.matches = [];
+      f.total = res.total;
+      f.truncated = res.truncated;
+      f.error = res.error;
+      f.activeIdx = res.total > 0 ? ((nextIdx % res.total) + res.total) % res.total : -1;
+    } else {
+      f.matches = [];
+      f.total = 0;
+      f.truncated = false;
+      f.activeIdx = -1;
+      f.error = null;
+    }
+  }
+
+  updateFindWidgetStatusDom();
+  if (opts.scroll && f.activeIdx >= 0) scrollToActiveFindMatch();
+}
+
+function stepFindMatch(delta: 1 | -1): void {
+  const f = findState;
+  if (!f.open || f.total <= 0) return;
+  const nextIdx = f.activeIdx < 0 ? (delta > 0 ? 0 : f.total - 1) : (f.activeIdx + delta + f.total) % f.total;
+  f.activeIdx = nextIdx;
+
+  // Toggle only the active highlight class in O(1) without re-highlighting the entire document.
+  const wrap = elViewerPane.querySelector<HTMLElement>('.viewer-content-wrap');
+  if (wrap) {
+    for (const el of wrap.querySelectorAll<HTMLElement>('mark.find-hit.active')) el.classList.remove('active');
+    for (const el of wrap.querySelectorAll<HTMLElement>(`mark.find-hit[data-find-idx="${nextIdx}"]`)) el.classList.add('active');
+  }
+  updateFindWidgetStatusDom();
+  scrollToActiveFindMatch();
+}
+
+function openFindWidget(opts: { replace?: boolean } = {}): void {
+  if (!canSearchActiveFile() || (state.compact && !state.showViewerInCompact)) return;
+  hideSelectionFloat();
+  const f = findState;
+
+  // Seed query from single-line editor/viewer selection unless focus is already inside the find bar.
+  if (!elViewerPane.querySelector('#find-widget')?.contains(document.activeElement)) {
+    const sel = getActiveViewerSelection();
+    if (sel && !sel.text.includes('\n') && sel.text.length <= 200) f.query = sel.text;
+  }
+
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  const anchorOffset = ta ? Math.min(ta.selectionStart, ta.selectionEnd) : undefined;
+  f.open = true;
+  if (opts.replace && isActiveEditorMounted()) f.replaceOpen = true;
+
+  renderFindWidget();
+  recomputeFindMatches({ anchorOffset, scroll: true });
+
+  const focusReplace = Boolean(opts.replace && isActiveEditorMounted() && f.query);
+  const input = elViewerPane.querySelector<HTMLInputElement>(focusReplace ? '#find-replace-input' : '#find-query-input');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function closeFindWidget(restoreEditorFocus = true): void {
+  const f = findState;
+  if (!f.open) return;
+  const lastMatch = f.activeIdx >= 0 ? f.matches[f.activeIdx] : null;
+  f.open = false;
+  f.matches = [];
+  f.total = 0;
+  f.truncated = false;
+  f.activeIdx = -1;
+  f.error = null;
+  renderFindWidget();
+
+  const file = state.openFile;
+  const hl = elViewerPane.querySelector<HTMLPreElement>('#editor-highlight');
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  if (hl && file && isActiveEditorMounted()) {
+    hl.innerHTML = renderEditorHighlightHtml(state.editDraft, file.ext, file.name, state.highlightLine);
+    if (ta) {
+      hl.scrollTop = ta.scrollTop;
+      hl.scrollLeft = ta.scrollLeft;
+    }
+  } else {
+    const wrap = elViewerPane.querySelector<HTMLElement>('.viewer-content-wrap');
+    if (wrap) clearDomFindMarks(wrap);
+  }
+
+  if (restoreEditorFocus && ta) {
+    ta.focus({ preventScroll: true });
+    if (lastMatch && lastMatch.end <= ta.value.length) {
+      ta.setSelectionRange(lastMatch.start, lastMatch.end);
+      const lines = ta.value.slice(0, lastMatch.start).split('\n');
+      state.cursorLine = lines.length;
+      state.cursorCol = lines[lines.length - 1].length + 1;
+      renderStatusbar();
+    }
+  }
+}
+
+function syncEditorDirtyUi(prevDirty: boolean): void {
+  if (prevDirty === state.dirty) return;
+  const curTab = getActiveTab();
+  const activeTabEl = elViewerPane.querySelector<HTMLElement>('.editor-tab.active');
+  if (activeTabEl) {
+    activeTabEl.classList.toggle('dirty', state.dirty);
+    if (curTab) activeTabEl.dataset.tip = t().tipTabItem(curTab.relPath, state.dirty, curTab.preview);
+  }
+  const toolbar = elViewerPane.querySelector<HTMLElement>('.viewer-toolbar');
+  if (!toolbar) return;
+  const existingSave = toolbar.querySelector<HTMLButtonElement>('[data-vact="save"]');
+  const existingRevert = toolbar.querySelector<HTMLButtonElement>('[data-vact="revert"]');
+  if (state.dirty) {
+    if (!existingSave) {
+      const saveEl = document.createElement('button');
+      saveEl.className = 'btn btn-primary btn-xs';
+      saveEl.dataset.vact = 'save';
+      saveEl.dataset.tip = t().tipSaveBtn;
+      saveEl.innerHTML = `${ICONS.save} ${escapeHtml(t().saveBtn)}`;
+      const revEl = document.createElement('button');
+      revEl.className = 'btn btn-xs';
+      revEl.dataset.vact = 'revert';
+      revEl.dataset.tip = t().tipRevertBtn;
+      revEl.innerHTML = `${ICONS.undo} ${escapeHtml(t().revertBtn)}`;
+      toolbar.prepend(revEl);
+      toolbar.prepend(saveEl);
+    }
+  } else {
+    existingSave?.remove();
+    existingRevert?.remove();
+  }
+}
+
+function applyEditorDraftMutation(nextValue: string, nextCursor?: number): void {
+  const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+  const prevTop = ta?.scrollTop ?? 0;
+  const prevLeft = ta?.scrollLeft ?? 0;
+  const prevDirty = state.dirty;
+
+  state.editDraft = nextValue;
+  state.highlightLine = undefined;
+  state.dirty = state.editDraft !== (state.openFile?.content ?? '');
+  const activeTab = getActiveTab();
+  if (activeTab) {
+    activeTab.editDraft = state.editDraft;
+    activeTab.dirty = state.dirty;
+    if (activeTab.preview) promoteTabToKept(activeTab.absPath);
+  }
+  if (ta) {
+    ta.value = nextValue;
+    ta.scrollTop = prevTop;
+    ta.scrollLeft = prevLeft;
+    if (nextCursor !== undefined) {
+      const clamped = Math.max(0, Math.min(nextValue.length, nextCursor));
+      ta.selectionStart = ta.selectionEnd = clamped;
+      const lines = nextValue.slice(0, clamped).split('\n');
+      state.cursorLine = lines.length;
+      state.cursorCol = lines[lines.length - 1].length + 1;
+    }
+  }
+  syncEditorDirtyUi(prevDirty);
+  renderStatusbar();
+}
+
+function executeReplace(all: boolean): void {
+  const f = findState;
+  if (!f.open || !isActiveEditorMounted() || !f.query) return;
+  const findOpts = { caseSensitive: f.caseSensitive, wholeWord: f.wholeWord, useRegex: f.useRegex };
+  if (all) {
+    const res = replaceAllMatches(state.editDraft, f.query, f.replace, findOpts);
+    if (res.error || res.count === 0) return;
+    applyEditorDraftMutation(res.text);
+    showToast(t().toastReplacedAll(res.count), 'ok');
+    recomputeFindMatches({ scroll: false });
+    return;
+  }
+  if (f.total <= 0 || f.activeIdx < 0) return;
+  const match = f.matches[f.activeIdx];
+  if (!match) return;
+  const { text, nextCursor } = replaceSingleMatch(state.editDraft, match, f.query, f.replace, findOpts);
+  applyEditorDraftMutation(text, nextCursor);
+  recomputeFindMatches({ anchorOffset: nextCursor, scroll: true });
 }
 
 async function navigateToTreeDir(dirRel: string): Promise<void> {
@@ -2698,7 +3094,16 @@ function renderViewerPane(): void {
     focused: boolean;
   } | null = null;
   let savedCodeScrollTop: number | null = null;
+  let savedFindFocus: { id: 'find-query-input' | 'find-replace-input'; selStart: number; selEnd: number } | null = null;
   if (sameView) {
+    const ae = document.activeElement;
+    if (findState.open && ae instanceof HTMLInputElement && (ae.id === 'find-query-input' || ae.id === 'find-replace-input')) {
+      savedFindFocus = {
+        id: ae.id,
+        selStart: ae.selectionStart ?? ae.value.length,
+        selEnd: ae.selectionEnd ?? ae.value.length,
+      };
+    }
     const prevTa = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
     if (prevTa) {
       savedEditorState = {
@@ -2722,14 +3127,16 @@ function renderViewerPane(): void {
 
   if (!file) {
     lastRenderedViewerKey = '';
+    findState.open = false;
     elViewerPane.innerHTML = `
       ${tabsHtml}
       <div class="empty-state">
         <div class="empty-icon">${ICONS.folderOpen}</div>
         <div class="empty-title">${escapeHtml(msg.selectFileHint)}</div>
         <div class="kbd-hints">
-          <span><kbd>Ctrl/⌘ P</kbd> ${escapeHtml(msg.tabSearch)}</span>
-          <span><kbd>Ctrl/⌘ S</kbd> ${escapeHtml(msg.saveBtn)}</span>
+          <span><kbd>${escapeHtml(SHORTCUTS.globalSearch)}</kbd> ${escapeHtml(msg.tabSearch)}</span>
+          <span><kbd>${escapeHtml(SHORTCUTS.find)}</kbd> ${escapeHtml(msg.findInFilePlaceholder.replace(/…$/, ''))}</span>
+          <span><kbd>${escapeHtml(SHORTCUTS.save)}</kbd> ${escapeHtml(msg.saveBtn)}</span>
           <span><kbd>F2</kbd> ${escapeHtml(msg.rename)}</span>
         </div>
       </div>
@@ -2794,8 +3201,10 @@ function renderViewerPane(): void {
     modeButtons.push(`<div class="mode-seg">${segItems.join('')}</div>`);
   }
 
+  const searchable = canSearchActiveFile();
   const toolButtons = `
     ${modeButtons.length > 0 ? '<span class="toolbar-sep"></span>' : ''}
+    ${searchable ? `<button class="icon-btn${findState.open ? ' active' : ''}" data-vact="find-in-file" data-tip="${escapeHtml(msg.tipFindInFile(SHORTCUTS.find))}">${ICONS.search}</button>` : ''}
     <button class="icon-btn" data-vact="attach-chat" data-tip="${escapeHtml(msg.tipAttachToChat)}">${ICONS.chatAttach}</button>
     <button class="icon-btn" data-vact="copy-ref" data-tip="${escapeHtml(msg.tipCopyAtPath)}">${ICONS.atSign}</button>
     ${state.canOpenNative ? `<button class="icon-btn" data-vact="open-native" data-tip="${escapeHtml(msg.tipOpenNative)}">${ICONS.external}</button>` : ''}
@@ -2909,7 +3318,10 @@ function renderViewerPane(): void {
       </div>
     </div>
     ${noticeHtml}
-    ${bodyHtml}
+    <div class="viewer-content-wrap">
+      ${bodyHtml}
+      <div class="find-widget" id="find-widget"${findState.open && searchable ? '' : ' hidden'}></div>
+    </div>
   `;
 
   lastRenderedViewerKey = nextKey;
@@ -2926,7 +3338,7 @@ function renderViewerPane(): void {
     else previewImg.addEventListener('load', updateDims, { once: true });
   }
 
-  const isEditorMounted = canEdit && state.viewerMode !== 'preview' && state.viewerMode !== 'table' && state.viewerMode !== 'diff' && !(file.fileKind === 'image' && state.viewerMode !== 'edit');
+  const isEditorMounted = isActiveEditorMounted();
   if (isEditorMounted) {
     bindEditorEvents(useHighlightOverlay);
     if (savedEditorState) {
@@ -2950,6 +3362,18 @@ function renderViewerPane(): void {
     if (codeEl) {
       if (savedCodeScrollTop !== null) codeEl.scrollTop = savedCodeScrollTop;
       codeEl.addEventListener('scroll', hideSelectionFloat, { passive: true });
+    }
+  }
+
+  if (findState.open && searchable) {
+    renderFindWidget();
+    recomputeFindMatches({ keepActive: sameView, scroll: false });
+    if (savedFindFocus) {
+      const inp = elViewerPane.querySelector<HTMLInputElement>(`#${savedFindFocus.id}`);
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(savedFindFocus.selStart, savedFindFocus.selEnd);
+      }
     }
   }
 }
@@ -2978,11 +3402,19 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
   };
 
   const updateHighlight = () => {
-    if (!useHighlightOverlay || !highlightEl || !state.openFile) return;
+    if (!state.openFile) return;
+    if (!useHighlightOverlay || !highlightEl) {
+      if (findState.open) recomputeFindMatches({ keepActive: true, scroll: false });
+      return;
+    }
     const f = state.openFile;
     const renderNow = () => {
-      highlightEl.innerHTML = renderEditorHighlightHtml(state.editDraft, f.ext, f.name);
-      syncScroll();
+      if (findState.open) {
+        recomputeFindMatches({ keepActive: true, scroll: false });
+      } else {
+        highlightEl.innerHTML = renderEditorHighlightHtml(state.editDraft, f.ext, f.name);
+        syncScroll();
+      }
     };
     if (state.editDraft.length < 40_000) {
       renderNow();
@@ -3024,40 +3456,7 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
     }
     updateHighlight();
     syncCursor();
-    if (prevDirty !== state.dirty) {
-      const curTab = getActiveTab();
-      const activeTabEl = elViewerPane.querySelector<HTMLElement>('.editor-tab.active');
-      if (activeTabEl) {
-        activeTabEl.classList.toggle('dirty', state.dirty);
-        if (curTab) {
-          activeTabEl.dataset.tip = t().tipTabItem(curTab.relPath, state.dirty, curTab.preview);
-        }
-      }
-      const toolbar = elViewerPane.querySelector<HTMLElement>('.viewer-toolbar');
-      if (toolbar) {
-        const existingSave = toolbar.querySelector<HTMLButtonElement>('[data-vact="save"]');
-        const existingRevert = toolbar.querySelector<HTMLButtonElement>('[data-vact="revert"]');
-        if (state.dirty) {
-          if (!existingSave) {
-            const saveEl = document.createElement('button');
-            saveEl.className = 'btn btn-primary btn-xs';
-            saveEl.dataset.vact = 'save';
-            saveEl.dataset.tip = t().tipSaveBtn;
-            saveEl.innerHTML = `${ICONS.save} ${escapeHtml(t().saveBtn)}`;
-            const revEl = document.createElement('button');
-            revEl.className = 'btn btn-xs';
-            revEl.dataset.vact = 'revert';
-            revEl.dataset.tip = t().tipRevertBtn;
-            revEl.innerHTML = `${ICONS.undo} ${escapeHtml(t().revertBtn)}`;
-            toolbar.prepend(revEl);
-            toolbar.prepend(saveEl);
-          }
-        } else {
-          existingSave?.remove();
-          existingRevert?.remove();
-        }
-      }
-    }
+    syncEditorDirtyUi(prevDirty);
   });
 
   ta.addEventListener('keyup', () => {
@@ -3088,7 +3487,15 @@ function bindEditorEvents(useHighlightOverlay: boolean): void {
         ta.selectionStart = ta.selectionEnd = start + 2;
         ta.dispatchEvent(new Event('input'));
       }
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+    } else if (matchShortcut(ev, 'find', IS_MAC)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openFindWidget({ replace: false });
+    } else if (matchShortcut(ev, 'replace', IS_MAC)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openFindWidget({ replace: true });
+    } else if (matchShortcut(ev, 'save', IS_MAC)) {
       ev.preventDefault();
       ev.stopPropagation();
       if (state.dirty) void saveCurrentFile();
@@ -4038,9 +4445,66 @@ function mountShell(): void {
     ev.dataTransfer.setData('text/plain', `@${relPath}`);
   });
 
-  // Viewer actions, editor tabs, and clickable breadcrumb navigation
+  // In-file Find & Replace input and keyboard handlers (delegated on elViewerPane)
+  elViewerPane.addEventListener('input', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.id === 'find-query-input') {
+      findState.query = (target as HTMLInputElement).value;
+      const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+      recomputeFindMatches({ keepActive: false, scroll: true, anchorOffset: ta ? Math.min(ta.selectionStart, ta.selectionEnd) : undefined });
+    } else if (target.id === 'find-replace-input') {
+      findState.replace = (target as HTMLInputElement).value;
+    }
+  });
+
+  elViewerPane.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return;
+    const target = ev.target as HTMLElement;
+    if (target.id === 'find-query-input') {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        stepFindMatch(ev.shiftKey ? -1 : 1);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeFindWidget(true);
+      }
+    } else if (target.id === 'find-replace-input') {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        executeReplace(ev.metaKey || ev.ctrlKey);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeFindWidget(true);
+      }
+    }
+  });
+
+  // Viewer actions, editor tabs, in-file Find controls, and clickable breadcrumb navigation
   elViewerPane.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
+
+    const findAct = target.closest<HTMLElement>('[data-find-act]')?.dataset.findAct;
+    if (findAct) {
+      if (findAct === 'toggle-replace') {
+        findState.replaceOpen = !findState.replaceOpen;
+        renderFindWidget();
+        elViewerPane.querySelector<HTMLInputElement>(findState.replaceOpen ? '#find-replace-input' : '#find-query-input')?.focus();
+      } else if (findAct === 'toggle-case' || findAct === 'toggle-word' || findAct === 'toggle-regex') {
+        if (findAct === 'toggle-case') findState.caseSensitive = !findState.caseSensitive;
+        else if (findAct === 'toggle-word') findState.wholeWord = !findState.wholeWord;
+        else findState.useRegex = !findState.useRegex;
+        const ta = elViewerPane.querySelector<HTMLTextAreaElement>('#editor-textarea');
+        recomputeFindMatches({ keepActive: false, scroll: true, anchorOffset: ta ? Math.min(ta.selectionStart, ta.selectionEnd) : undefined });
+        elViewerPane.querySelector<HTMLInputElement>('#find-query-input')?.focus();
+      } else if (findAct === 'prev') stepFindMatch(-1);
+      else if (findAct === 'next') stepFindMatch(1);
+      else if (findAct === 'close') closeFindWidget(true);
+      else if (findAct === 'replace-one') executeReplace(false);
+      else if (findAct === 'replace-all') executeReplace(true);
+      return;
+    }
 
     const closeTabBtn = target.closest<HTMLElement>('[data-tab-close]');
     if (closeTabBtn?.dataset.tabClose) {
@@ -4137,6 +4601,9 @@ function mountShell(): void {
       } else {
         void loadCurrentDiff();
       }
+    } else if (act === 'find-in-file') {
+      if (findState.open) closeFindWidget(true);
+      else openFindWidget({ replace: false });
     } else if (act === 'copy-ref') {
       hideSelectionFloat();
       copyFileAtRef(file);
@@ -4482,10 +4949,22 @@ function mountShell(): void {
   window.addEventListener('resize', hideSelectionFloat);
   window.addEventListener('blur', hideSelectionFloat);
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (strictly OS-aware via single shortcut definition)
   window.addEventListener('keydown', (ev) => {
     hideTooltip();
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') {
+    if (matchShortcut(ev, 'find', IS_MAC) && canSearchActiveFile() && (!state.compact || state.showViewerInCompact)) {
+      ev.preventDefault();
+      openFindWidget({ replace: false });
+    } else if (matchShortcut(ev, 'replace', IS_MAC) && canSearchActiveFile() && (!state.compact || state.showViewerInCompact)) {
+      ev.preventDefault();
+      openFindWidget({ replace: isActiveEditorMounted() });
+    } else if (findState.open && matchShortcut(ev, 'findNext', IS_MAC)) {
+      ev.preventDefault();
+      stepFindMatch(1);
+    } else if (findState.open && matchShortcut(ev, 'findPrev', IS_MAC)) {
+      ev.preventDefault();
+      stepFindMatch(-1);
+    } else if (matchShortcut(ev, 'globalSearch', IS_MAC)) {
       ev.preventDefault();
       hideSelectionFloat();
       state.paneTab = 'search';
@@ -4493,7 +4972,7 @@ function mountShell(): void {
       syncCompactClass();
       renderTreePane();
       requestAnimationFrame(() => elTreePane.querySelector<HTMLInputElement>('#global-search-input')?.focus());
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's' && state.openFile) {
+    } else if (matchShortcut(ev, 'save', IS_MAC) && state.openFile) {
       ev.preventDefault();
       if (state.dirty) void saveCurrentFile();
     } else if (ev.key === 'Escape' && (state.modal || state.contextMenu || state.settingsOpen || state.branchOpen || elSelFloat)) {
@@ -4505,6 +4984,9 @@ function mountShell(): void {
       renderTopbar();
       renderStatusbar();
       renderOverlay();
+    } else if (ev.key === 'Escape' && findState.open) {
+      ev.preventDefault();
+      closeFindWidget(true);
     }
   });
 

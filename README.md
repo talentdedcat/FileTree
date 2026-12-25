@@ -121,9 +121,13 @@ management.
     `=begin ... =end`) and Python/Julia/Elixir triple-quoted docstrings, with
     always-on word wrapping and clean reading typography.
   - Every writable text file opens straight into a live syntax-highlighted
-    editor (no read-only toggle clutter) with `Tab`/`Shift+Tab` indentation,
-    `Ctrl/Cmd+S` conflict-checked atomic saves, and a 3-way **Save / Don't
-    Save / Cancel** guard when closing a modified tab or switching workspaces.
+    editor (no read-only toggle clutter) with OS-aware in-file **Find &amp;
+    Replace** (`Cmd+F` / `Option+Cmd+F` on macOS, `Ctrl+F` / `Ctrl+H` on
+    Windows &amp; Linux — Case, Whole Word, Regex, live match highlights,
+    and selection seeding across source, Diff, Markdown, and CSV views),
+    `Tab`/`Shift+Tab` indentation, `Cmd/Ctrl+S` conflict-checked atomic saves,
+    and a 3-way **Save / Don't Save / Cancel** guard when closing a modified
+    tab or switching workspaces.
   - Built-in **Markdown** rendered preview (with code-block language headers),
     **CSV / TSV** sticky-header table preview, **Image gallery** with live
     `W × H px` dimensions and backdrop switcher (checkerboard / light / dark),
@@ -189,13 +193,16 @@ agy plugin install ./FileTree
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl/Cmd + P` | Open workspace-wide file &amp; content search |
-| `Ctrl/Cmd + S` | Save current edited file atomically |
+| `Cmd + F` (macOS) / `Ctrl + F` (Win/Linux) | Find in current open file (auto-seeds selection; supports `Aa`, `\b`, `.*`) |
+| `Option + Cmd + F` (macOS) / `Ctrl + H` (Win/Linux) | Find &amp; Replace in current editable file |
+| `Enter` / `Shift + Enter` (`Cmd+G` / `F3`) | Jump to next / previous match in file |
+| `Cmd + P` (macOS) / `Ctrl + P` (Win/Linux) | Open workspace-wide file &amp; content search |
+| `Cmd + S` (macOS) / `Ctrl + S` (Win/Linux) | Save current edited file atomically |
 | `F2` | Inline rename selected file or folder |
 | `Delete` / `Backspace` | Delete selected entry (with confirmation) |
 | `↑` / `↓` / `←` / `→` / `Enter` | Navigate, expand/collapse, and open tree items |
 | `Tab` / `Shift + Tab` | Indent / outdent in editor |
-| `Escape` | Close active modal, menu, or settings popover |
+| `Escape` | Close active modal, menu, popover, or in-file Find bar |
 
 ## Privacy &amp; safety
 

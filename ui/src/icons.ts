@@ -40,6 +40,7 @@ export const ICONS = {
   eye: uiSvg('<path d="M1.75 8C3.1 5.1 5.3 3.75 8 3.75C10.7 3.75 12.9 5.1 14.25 8C12.9 10.9 10.7 12.25 8 12.25C5.3 12.25 3.1 10.9 1.75 8Z"/><circle cx="8" cy="8" r="1.85"/>'),
   code: uiSvg('<path d="M5.5 4.5L2 8L5.5 11.5"/><path d="M10.5 4.5L14 8L10.5 11.5"/><path d="M9 3.5L7 12.5"/>'),
   up: uiSvg('<path d="M8 12.75V3.5"/><path d="M4.25 7L8 3.25L11.75 7"/>'),
+  down: uiSvg('<path d="M8 3.25V12.5"/><path d="M4.25 9L8 12.75L11.75 9"/>'),
   back: uiSvg('<path d="M12.5 8H3.5"/><path d="M7.25 4.25L3.5 8L7.25 11.75"/>'),
   close: uiSvg('<path d="M4 4L12 12"/><path d="M12 4L4 12"/>'),
   more: uiSvg('<circle cx="4" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12" cy="8" r="1"/>'),

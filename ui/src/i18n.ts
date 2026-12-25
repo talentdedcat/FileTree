@@ -253,6 +253,24 @@ export interface Messages {
   toastUpgradeFailed: (err: string) => string;
   tipUpgradePill: (cur: string, next: string) => string;
   tipUpgradingPill: (ver: string) => string;
+  findInFilePlaceholder: string;
+  replaceInFilePlaceholder: string;
+  findNoResults: string;
+  findMatchCount: (cur: number, total: number, truncated: boolean) => string;
+  tipFindInFile: (shortcut: string) => string;
+  tipToggleReplace: (shortcut: string) => string;
+  tipFindCase: string;
+  tipFindWholeWord: string;
+  tipFindRegex: string;
+  tipFindPrev: (shortcut: string) => string;
+  tipFindNext: (shortcut: string) => string;
+  tipFindClose: string;
+  tipReplaceOne: string;
+  tipReplaceAll: string;
+  replaceBtn: string;
+  replaceAllBtn: string;
+  toastReplacedAll: (count: number) => string;
+  findRegexError: (err: string) => string;
 }
 
 function fmt(tpl: string | undefined, ...args: Array<string | number>): string {
@@ -356,6 +374,14 @@ export function buildMessages(raw: RawLocale): Messages {
     toastUpgradeFailed: (err: string) => fmt(s.toastUpgradeFailed, err),
     tipUpgradePill: (cur: string, next: string) => fmt(s.tipUpgradePill, cur, next),
     tipUpgradingPill: (ver: string) => fmt(s.tipUpgradingPill, ver),
+    findMatchCount: (cur: number, total: number, truncated: boolean) =>
+      truncated ? fmt(s.findMatchCountTrunc, cur, total) : fmt(s.findMatchCountFull, cur, total),
+    tipFindInFile: (shortcut: string) => fmt(s.tipFindInFile, shortcut),
+    tipToggleReplace: (shortcut: string) => fmt(s.tipToggleReplace, shortcut),
+    tipFindPrev: (shortcut: string) => fmt(s.tipFindPrev, shortcut),
+    tipFindNext: (shortcut: string) => fmt(s.tipFindNext, shortcut),
+    toastReplacedAll: (count: number) => fmt(s.toastReplacedAll, count),
+    findRegexError: (err: string) => fmt(s.findRegexError, err),
   });
 
   return out as unknown as Messages;

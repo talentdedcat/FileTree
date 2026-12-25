@@ -7,6 +7,8 @@
  * while never mis-highlighting comment tokens inside quoted strings.
  */
 
+import { injectFindMarksInLineHtml, type LineFindSpan } from './find.js';
+
 export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, '&amp;')
@@ -582,13 +584,16 @@ export function renderHighlightedCode(
   ext: string,
   name: string,
   highlightLine?: number,
+  findHighlights?: Map<number, LineFindSpan[]>,
 ): string {
   const highlighted = highlightLines(content, ext, name);
+  const hasFind = Boolean(findHighlights && findHighlights.size > 0);
   const rows = new Array<string>(highlighted.length);
   for (let i = 0; i < highlighted.length; i++) {
     const ln = i + 1;
     const isHit = highlightLine === ln;
-    const html = highlighted[i].length === 0 ? '&nbsp;' : highlighted[i];
+    const lineHtml = hasFind ? injectFindMarksInLineHtml(highlighted[i], findHighlights!.get(i)) : highlighted[i];
+    const html = lineHtml.length === 0 ? '&nbsp;' : lineHtml;
     rows[i] =
       `<div class="code-line${isHit ? ' is-highlight' : ''}" data-line="${ln}">` +
       `<span class="ln">${ln}</span><span class="lc">${html}</span></div>`;
@@ -605,8 +610,16 @@ export function renderEditorHighlightHtml(
   ext: string,
   name: string,
   highlightLine?: number,
+  findHighlights?: Map<number, LineFindSpan[]>,
 ): string {
   const highlighted = highlightLines(content, ext, name);
+  if (findHighlights && findHighlights.size > 0) {
+    for (const [lineIdx, spans] of findHighlights) {
+      if (lineIdx >= 0 && lineIdx < highlighted.length) {
+        highlighted[lineIdx] = injectFindMarksInLineHtml(highlighted[lineIdx], spans);
+      }
+    }
+  }
   if (highlightLine && highlightLine >= 1 && highlightLine <= highlighted.length) {
     highlighted[highlightLine - 1] = `<mark class="ed-hit">${highlighted[highlightLine - 1] || ' '}</mark>`;
   }

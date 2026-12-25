@@ -137,8 +137,8 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(diskHtml.includes('.theme-grid{'), false, 'lazy settings popover CSS must be omitted from initial app.html');
   assert.equal(diskHtml.includes('.editor-shell{'), false, 'lazy editor CSS must be omitted from initial app.html');
   assert.ok(
-    Buffer.byteLength(diskHtml, 'utf8') < 185 * 1024,
-    `UI HTML shell on disk should stay slim (<185 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
+    Buffer.byteLength(diskHtml, 'utf8') < 200 * 1024,
+    `UI HTML shell on disk should stay slim (<200 KiB), got ${(Buffer.byteLength(diskHtml, 'utf8') / 1024).toFixed(1)} KiB`,
   );
 
   const resContent = await client.readResource({ uri: 'ui://filetree/app.html' });
@@ -151,7 +151,7 @@ test('FileTree MCP server handshake, gitignore semantics, CRUD, diff, and search
   assert.equal(html.includes('Switch Git Branch'), false, 'zh-specialized HTML must omit unused English strings');
   assert.equal(html.includes('LocalForward'), false, 'UI HTML must not contain SSH LocalForward instructions');
   assert.ok(!html.includes('type="module"'), 'UI HTML must use classic inline IIFE script');
-  assert.ok(Buffer.byteLength(html, 'utf8') < 215 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay slim (<215 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
+  assert.ok(Buffer.byteLength(html, 'utf8') < 225 * 1024, `Served UI HTML (with active locale/theme/SSR) should stay slim (<225 KiB), got ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KiB`);
 
   // 2. Verify bootstrap & exact gitignore classification
   // Manual no-arg side-pane open returns slim bootstrap_ack (avoids duplicating SSR listing over SSH)
@@ -1438,4 +1438,146 @@ test('VS Code preview tabs (single-click replace, double-click/edit promote, MRU
   const dirtyRes = tabsMod.upsertTab(dirtyTabs, makeTab('/other.ts', true));
   assert.equal(dirtyRes.replacedAbsPath, null);
   assert.equal(dirtyRes.tabs.length, 2);
+});
+
+test('OS-aware shortcuts and in-file Find & Replace engine', async () => {
+  const { build } = await import('esbuild');
+  const [findBundle, hlBundle] = await Promise.all([
+    build({
+      entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'find.ts')],
+      bundle: true,
+      format: 'esm',
+      target: ['es2020'],
+      write: false,
+    }),
+    build({
+      entryPoints: [path.join(PLUGIN_ROOT, 'ui', 'src', 'highlight.ts')],
+      bundle: true,
+      format: 'esm',
+      target: ['es2020'],
+      write: false,
+    }),
+  ]);
+  const findMod = await import('data:text/javascript;base64,' + Buffer.from(findBundle.outputFiles[0].text).toString('base64'));
+  const hlMod = await import('data:text/javascript;base64,' + Buffer.from(hlBundle.outputFiles[0].text).toString('base64'));
+
+  // 1. Local OS platform detection & single shortcut definitions
+  assert.equal(findMod.detectIsMacPlatform('MacIntel'), true);
+  assert.equal(findMod.detectIsMacPlatform('macOS'), true);
+  assert.equal(findMod.detectIsMacPlatform('Win32'), false);
+  assert.equal(findMod.detectIsMacPlatform('Linux x86_64'), false);
+
+  const macLabels = findMod.getShortcutLabels(true);
+  const winLabels = findMod.getShortcutLabels(false);
+  assert.equal(macLabels.find, '⌘F');
+  assert.equal(macLabels.replace, '⌥⌘F');
+  assert.equal(winLabels.find, 'Ctrl+F');
+  assert.equal(winLabels.replace, 'Ctrl+H');
+
+  const keyEv = (patch) => ({ key: '', code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...patch });
+
+  // macOS strictly accepts Cmd+F / Option+Cmd+F (including macOS dead-key "ƒ" via code KeyF) and leaves Ctrl+F alone
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'f', metaKey: true }), 'find', true), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'f', ctrlKey: true }), 'find', true), false);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'ƒ', code: 'KeyF', metaKey: true, altKey: true }), 'replace', true), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'h', ctrlKey: true }), 'replace', true), false);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'g', metaKey: true }), 'findNext', true), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'g', metaKey: true, shiftKey: true }), 'findPrev', true), true);
+
+  // Windows/Linux strictly accepts Ctrl+F / Ctrl+H and leaves Meta+F alone
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'f', ctrlKey: true }), 'find', false), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'f', metaKey: true }), 'find', false), false);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'h', ctrlKey: true }), 'replace', false), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'f', metaKey: true, altKey: true }), 'replace', false), false);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'F3' }), 'findNext', false), true);
+  assert.equal(findMod.matchShortcut(keyEv({ key: 'F3', shiftKey: true }), 'findPrev', false), true);
+
+  // 2. Plain, case-sensitive, whole-word, regex, error, zero-length, and capped matches
+  const sample = 'const foo = "Foo";\nconst foobar = foo + 1;\n// foo_bar & foo\n';
+  const ci = findMod.findMatchesInText(sample, 'foo', { caseSensitive: false, wholeWord: false, useRegex: false });
+  assert.equal(ci.error, null);
+  assert.equal(ci.matches.length, 6);
+  assert.deepEqual(
+    ci.matches.map((m) => [m.line, m.col]),
+    [
+      [1, 7],
+      [1, 14],
+      [2, 7],
+      [2, 16],
+      [3, 4],
+      [3, 14],
+    ],
+  );
+
+  const csWord = findMod.findMatchesInText(sample, 'foo', { caseSensitive: true, wholeWord: true, useRegex: false });
+  assert.equal(csWord.matches.length, 3);
+  assert.deepEqual(
+    csWord.matches.map((m) => [m.line, m.col]),
+    [
+      [1, 7],
+      [2, 16],
+      [3, 14],
+    ],
+  );
+
+  const badRegex = findMod.findMatchesInText(sample, '[unclosed', { caseSensitive: false, wholeWord: false, useRegex: true });
+  assert.ok(badRegex.error && badRegex.error.length > 0);
+  assert.equal(badRegex.matches.length, 0);
+
+  // Zero-length regex must terminate safely without infinite looping
+  const zeroLen = findMod.findMatchesInText('abc\ndef', '^', { caseSensitive: false, wholeWord: false, useRegex: true });
+  assert.equal(zeroLen.error, null);
+  assert.equal(zeroLen.matches.length, 0);
+
+  // Bounded cap sets truncated
+  const capped = findMod.findMatchesInText('a'.repeat(50), 'a', { caseSensitive: false, wholeWord: false, useRegex: false }, 10);
+  assert.equal(capped.matches.length, 10);
+  assert.equal(capped.truncated, true);
+
+  // Nearest match wraps cleanly from end back to 0
+  assert.equal(findMod.findNearestMatchIndex(csWord.matches, 0), 0);
+  assert.equal(findMod.findNearestMatchIndex(csWord.matches, csWord.matches[0].end), 1);
+  assert.equal(findMod.findNearestMatchIndex(csWord.matches, sample.length), 0);
+
+  // 3. Literal vs Regex Replace and Replace All
+  const litRep = findMod.replaceSingleMatch(
+    'a = foo + foo;',
+    { start: 4, end: 7, line: 1, col: 5 },
+    'foo',
+    '$1bar',
+    { caseSensitive: true, wholeWord: false, useRegex: false },
+  );
+  assert.equal(litRep.text, 'a = $1bar + foo;', 'literal replace must not interpret $1');
+  assert.equal(litRep.nextCursor, 9);
+
+  const regAll = findMod.replaceAllMatches(
+    'item_1, item_22',
+    'item_(\\d+)',
+    'id:$1',
+    { caseSensitive: true, wholeWord: false, useRegex: true },
+  );
+  assert.equal(regAll.count, 2);
+  assert.equal(regAll.text, 'id:1, id:22');
+
+  // 4. Syntax-safe HTML highlight injection (preserving spans, HTML entities, and multi-line matches)
+  const code = 'const msg = "a & b < c";\nconst next = "a & b";';
+  const hitRes = findMod.findMatchesInText(code, 'a & b', { caseSensitive: true, wholeWord: false, useRegex: false });
+  assert.equal(hitRes.matches.length, 2);
+  const lineMap = findMod.buildLineMatchMap(code, hitRes.matches, 1);
+  const edHtml = hlMod.renderEditorHighlightHtml(code, '.ts', 'demo.ts', undefined, lineMap);
+  assert.ok(edHtml.includes('<mark class="find-hit" data-find-idx="0">a &amp; b</mark>'), 'must keep &amp; entity intact');
+  assert.ok(edHtml.includes('<mark class="find-hit active" data-find-idx="1">a &amp; b</mark>'), 'active match must get .active class');
+
+  const roHtml = hlMod.renderHighlightedCode(code, '.ts', 'demo.ts', undefined, lineMap);
+  assert.ok(roHtml.includes('data-find-idx="0"') && roHtml.includes('class="find-hit active"'));
+
+  // Cross-token match (e.g. across span boundary) must produce strictly nested <mark> tags
+  const cross = findMod.injectFindMarksInLineHtml(
+    '<span class="tok-kw">fun</span><span class="tok-fn">ction</span>',
+    [{ start: 2, end: 5, matchIndex: 0, active: true }],
+  );
+  assert.equal(
+    cross,
+    '<span class="tok-kw">fu<mark class="find-hit active" data-find-idx="0">n</mark></span><span class="tok-fn"><mark class="find-hit active" data-find-idx="0">ct</mark>ion</span>',
+  );
 });
